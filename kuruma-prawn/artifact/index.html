@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>보리새우 사진 대조</title>
+<meta name="claude:search" content="Blender로 만든 보리새우 3D 모델을 원본 측면 사진과 나란히 대조하는 페이지. 가운데 막대를 끌어 사진과 렌더를 비교하거나, 겹쳐 보기와 차이 지도로 어긋난 곳을 확인한다. 흰 바탕에 새우의 적갈색 줄무늬 색을 쓴 비교 뷰어로, before/after 슬라이더와 비슷하다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141110);--ink:light-dark(#1b1614,#f1ebe6);--mute:light-dark(#6d625c,#a89d96);--line:light-dark(#e6dfda,#2c2623);--red:light-dark(#b23a1e,#e0684a);--panel:light-dark(#f6f1ed,#1e1a18)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4.4vw,48px);line-height:1.08;margin:0 0 10px;font-weight:700;letter-spacing:-.01em}
+h2{font-size:clamp(22px,2.6vw,30px);line-height:1.15;margin:0 0 14px}
+p{margin:0 0 12px;max-width:68ch}
+.lead{color:var(--mute);font-size:17px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:22px 0 12px}
+.tabs{position:relative;display:inline-flex;background:var(--panel);border-radius:999px;padding:4px}
+.tabs button{position:relative;z-index:1;border:0;background:none;color:var(--mute);font:600 15px/1 inherit;font-family:inherit;padding:0 18px;height:40px;border-radius:999px;cursor:pointer;transition:color .2s,transform .12s}
+.tabs button[aria-selected=true]{color:var(--ink)}
+.tabs button:active{transform:scale(.96)}
+.tabs button:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.ind{position:absolute;top:4px;bottom:4px;left:0;border-radius:999px;background:var(--bg);box-shadow:0 1px 3px #0002;transition:transform .32s cubic-bezier(.3,.8,.3,1),width .32s cubic-bezier(.3,.8,.3,1)}
+.hint{color:var(--mute);font-size:14px}
+.stage{position:relative;border-radius:14px;overflow:hidden;background:#fff;border:1px solid var(--line);touch-action:pan-y;user-select:none;aspect-ratio:1600/556}
+.stage img{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#top{clip-path:inset(0 0 0 var(--x,50%))}
+.mode-fade #top{clip-path:none;opacity:var(--o,.5)}
+.mode-diff #top,.mode-diff #handle{display:none}
+#handle{position:absolute;top:0;bottom:0;left:var(--x,50%);width:44px;margin-left:-22px;cursor:ew-resize;display:flex;justify-content:center}
+#handle::before{content:"";width:2px;background:var(--red)}
+#handle span{position:absolute;top:50%;width:36px;height:36px;margin-top:-18px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font-size:14px;transition:transform .15s}
+#handle:active span{transform:scale(.92)}
+.mode-fade #handle{display:none}
+.tag{position:absolute;top:10px;font-size:13px;font-weight:600;padding:3px 9px;border-radius:6px;background:#1b1614cc;color:#fff;transition:opacity .2s}
+.tag.l{left:10px}.tag.r{right:10px}
+.mode-fade .tag,.mode-diff .tag{opacity:0}
+#fade{display:none;align-items:center;gap:12px;margin-top:12px}
+.mode-fade~#fade{display:flex}
+#fade input{flex:1;accent-color:var(--red);height:44px}
+#fade label{font-size:14px;color:var(--mute);white-space:nowrap}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:clamp(16px,3vw,40px);margin-top:8px}
+.fig b{display:block;font-size:clamp(40px,5vw,60px);line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+.fig .u{font-size:.45em;color:var(--mute);font-weight:600;margin-left:4px}
+.fig .k{font-weight:600;margin:6px 0 10px}
+.track{height:8px;border-radius:4px;background:var(--line);position:relative;overflow:hidden;margin:4px 0}
+.track i{position:absolute;inset:0 auto 0 0;border-radius:4px;transition:width 1s cubic-bezier(.2,.8,.2,1)}
+.track .was{background:light-dark(#cfc5bf,#4a413c)}
+.track .now{background:var(--red)}
+.row{display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}
+.split{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:760px){.split{grid-template-columns:minmax(0,1fr)}}
+.split img{width:100%;border-radius:14px;display:block;background:#000}
+ul{padding-left:1.2em;margin:0}li{margin-bottom:8px}
+.dark{background:#141110;color:#f1ebe6}
+.dark .lead,.dark li span{color:#a89d96}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<section class="band">
+<div class="wrap">
+<h1>보리새우, 사진과 겹쳐 보기</h1>
+<p class="lead">Blender 모델을 원본 측면 사진과 같은 정사영 카메라로 렌더했습니다. 가운데 막대를 끌면 왼쪽이 사진, 오른쪽이 모델입니다.</p>
+
+<div class="bar">
+<div class="tabs" role="tablist" id="tabs">
+<span class="ind" id="ind"></span>
+<button role="tab" id="t-slide" data-m="slide" aria-selected="true">밀어서 비교</button>
+<button role="tab" id="t-fade" data-m="fade" aria-selected="false">겹쳐 보기</button>
+<button role="tab" id="t-diff" data-m="diff" aria-selected="false">차이 지도</button>
+</div>
+<span class="hint" id="hint">← → 키로도 움직일 수 있습니다</span>
+</div>
+
+<div class="stage mode-slide" id="stage">
+<img src="photo.jpg" alt="원본 보리새우 측면 사진" id="base">
+<img src="model.jpg" alt="Blender 모델 렌더" id="top">
+<span class="tag l">사진</span><span class="tag r">모델</span>
+<div id="handle" role="slider" tabindex="0" aria-label="비교 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span>⇆</span></div>
+</div>
+<div id="fade"><label for="op">사진</label><input type="range" id="op" min="0" max="100" value="50"><label for="op">모델</label></div>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap">
+<h2>윤곽은 93%가 겹치고, 픽셀 83%는 색 오차 5 이하</h2>
+<div class="figs" id="figs"></div>
+<p class="hint" style="margin-top:18px">측정 기준: 측면 사진 600×209 px. 윤곽은 IoU(겹친 면적 ÷ 합친 면적), 색은 조명 없이 렌더한 모델과 사진의 RGB 평균 절대 오차(0–255).</p>
+</div>
+</section>
+
+<section class="band dark">
+<div class="wrap split">
+<img src="hero.jpg" alt="비스듬한 각도에서 본 보리새우 모델">
+<div>
+<h2>아직 어긋나는 곳</h2>
+<ul>
+<li>가는 다리·더듬이 <span>— 군데군데 끊겨 점선처럼 보입니다. 남은 오차 대부분이 여기서 나옵니다.</span></li>
+<li>뿔 위쪽과 머리 앞 <span>— 윤곽이 사진보다 거칠고 일부가 덜 채워졌습니다.</span></li>
+<li>다른 각도 <span>— 사진이 측면 한 장뿐이라 위·비스듬한 시점에서는 무늬가 늘어나 보입니다(함께 실은 비스듬한 렌더).</span></li>
+</ul>
+</div>
+</div>
+</section>
+
+<script>
+{
+const stage=document.getElementById('stage'),handle=document.getElementById('handle'),tabs=document.getElementById('tabs'),ind=document.getElementById('ind'),op=document.getElementById('op'),hint=document.getElementById('hint');
+const hints={slide:'← → 키로도 움직일 수 있습니다',fade:'슬라이더로 두 이미지를 섞어 보세요',diff:'진할수록 사진과 색이 많이 다른 픽셀입니다'};
+let x=50,target=50,raf=0;
+const set=v=>{x=v;stage.style.setProperty('--x',v+'%');handle.setAttribute('aria-valuenow',Math.round(v))};
+const tween=()=>{x+=(target-x)*.25;if(Math.abs(target-x)<.05)x=target;set(x);raf=Math.abs(target-x)?requestAnimationFrame(tween):0};
+const go=(v,instant)=>{target=Math.max(0,Math.min(100,v));if(instant){cancelAnimationFrame(raf);raf=0;set(target)}else if(!raf)raf=requestAnimationFrame(tween)};
+const pos=e=>{const r=stage.getBoundingClientRect();return (e.clientX-r.left)/r.width*100};
+let drag=false;
+stage.addEventListener('pointerdown',e=>{if(!stage.classList.contains('mode-slide'))return;drag=true;stage.setPointerCapture(e.pointerId);go(pos(e),e.target===handle||handle.contains(e.target))});
+stage.addEventListener('pointermove',e=>{if(drag)go(pos(e),true)});
+stage.addEventListener('pointerup',()=>drag=false);
+stage.addEventListener('pointercancel',()=>drag=false);
+handle.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){go(target-5);e.preventDefault()}if(e.key==='ArrowRight'){go(target+5);e.preventDefault()}});
+const moveInd=b=>{ind.style.width=b.offsetWidth+'px';ind.style.transform=`translateX(${b.offsetLeft}px)`};
+const base=document.getElementById('base');
+const mode=m=>{
+  stage.className='stage mode-'+m;
+  base.src=m==='diff'?'diff.jpg':'photo.jpg';
+  base.alt=m==='diff'?'사진과 모델의 색 차이 지도':'원본 보리새우 측면 사진';
+  hint.textContent=hints[m];
+  for(const b of tabs.querySelectorAll('button')){const on=b.dataset.m===m;b.setAttribute('aria-selected',on);if(on)moveInd(b)}
+  try{localStorage.setItem('prawn-mode',m)}catch(e){}
+};
+tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)mode(b.dataset.m)});
+op.addEventListener('input',()=>stage.style.setProperty('--o',op.value/100));
+new ResizeObserver(()=>{const b=tabs.querySelector('[aria-selected=true]');if(b)moveInd(b)}).observe(tabs);
+let saved='slide';try{saved=localStorage.getItem('prawn-mode')||'slide'}catch(e){}
+mode(saved);
+
+const figs=[
+ {k:'윤곽 일치 (IoU)',was:.661,now:.931,max:1,dec:3,u:'',wl:'처음',better:'높을수록 좋음'},
+ {k:'새우 영역 평균 색 오차',was:31.33,now:11.94,max:40,dec:1,u:'/255',wl:'처음',better:'낮을수록 좋음'},
+ {k:'색 오차 5 이하인 픽셀',was:null,now:83.3,max:100,dec:1,u:'%',wl:'',better:'15 이하는 93.5%'}
+];
+const el=document.getElementById('figs');
+el.innerHTML=figs.map((f,i)=>`<div class="fig"><b><span id="n${i}">0</span><span class="u">${f.u}</span></b><div class="k">${f.k}</div>
+${f.was!=null?`<div class="row"><span>${f.wl}</span><span>${f.was}</span></div><div class="track"><i class="was" style="width:0" data-w="${f.was/f.max*100}"></i></div>`:''}
+<div class="row"><span>지금</span><span>${f.better}</span></div><div class="track"><i class="now" style="width:0" data-w="${f.now/f.max*100}"></i></div></div>`).join('');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+requestAnimationFrame(()=>{for(const i of el.querySelectorAll('i'))i.style.width=i.dataset.w+'%'});
+figs.forEach((f,i)=>{const n=document.getElementById('n'+i),t0=performance.now(),d=reduce?0:1000;
+ const step=t=>{const p=d?Math.min(1,(t-t0)/d):1,e=1-(1-p)**3;n.textContent=(f.now*e).toFixed(f.dec);if(p<1)requestAnimationFrame(step)};requestAnimationFrame(step)});
+}
+</script>
+</body>
+</html>
