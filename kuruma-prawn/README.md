@@ -14,7 +14,7 @@ Python 스크립트 하나로 만드는 절차적 모델입니다. 단위는 1 B
 ## 다시 만들기
 
 ```bash
-blender -b -P build_prawn.py -- --render            # 4개 뷰 전체, 고화질
+blender -b -P build_prawn.py -- --render            # 5개 뷰 전체, 고화질
 blender -b -P build_prawn.py -- --render --quick --view side
 # 또는 pip install bpy 후
 python3 build_prawn.py --render
