@@ -177,10 +177,10 @@ def set_in(bsdf, name, val):
         bsdf.inputs[name].default_value = val
 
 
-def shell_defaults(bsdf, sss=0.2, rough=0.32, coat=0.7):
+def shell_defaults(bsdf, sss=0.2, rough=0.38, coat=0.45):
     set_in(bsdf, "Roughness", rough)
     set_in(bsdf, "Subsurface Weight", sss)
-    set_in(bsdf, "Subsurface Radius", (1.0, 0.45, 0.25))
+    set_in(bsdf, "Subsurface Radius", (0.8, 0.6, 0.45))
     set_in(bsdf, "Subsurface Scale", 0.25)
     set_in(bsdf, "Coat Weight", coat)
     set_in(bsdf, "Coat Roughness", 0.14)
@@ -207,7 +207,8 @@ def mat_image(name, img):
     tx.interpolation = "Cubic"
     nt.links.new(uv.outputs[0], tx.inputs[0])
     nt.links.new(tx.outputs["Color"], bsdf.inputs["Base Color"])
-    shell_defaults(bsdf)
+    shell_defaults(bsdf, sss=0.4)
+    set_in(bsdf, "Subsurface Scale", 0.3)
     add_bump(nt, bsdf, 45, 0.05)
     return m
 
@@ -239,9 +240,9 @@ def mat_ramp(name, stops, sss=0.45, rough=0.35, coat=0.5, transmission=0.0, axis
 def mat_eye():
     m = bpy.data.materials.new("Eye")
     nt, bsdf = principled(m)
-    set_in(bsdf, "Base Color", (0.012, 0.014, 0.02, 1))
-    set_in(bsdf, "Roughness", 0.18)
-    set_in(bsdf, "Coat Weight", 1.0)
+    set_in(bsdf, "Base Color", (0.04, 0.03, 0.03, 1))
+    set_in(bsdf, "Roughness", 0.35)
+    set_in(bsdf, "Coat Weight", 0.5)
     set_in(bsdf, "Coat Roughness", 0.02)
     # 겹눈 특유의 푸른 광택
     set_in(bsdf, "Sheen Weight", 0.6)
@@ -271,19 +272,19 @@ def uofs(t):
 
 
 def half_h(t):
-    return 1.12 * float(np.interp(t, _T, _B))
+    return 1.16 * float(np.interp(t, _T, _B))
 
 
 def half_w(t):
-    return 1.08 * float(np.interp(t, _T, _A))
+    return 0.84 * float(np.interp(t, _T, _A))
 
 
 def curvature(t):
     # 등 쪽으로는 살짝 올라가다가 배는 아래로 휘어짐 (사진1처럼 우아한 곡선)
     k = 0.0
     k += 0.018 * math.exp(-((t - 3.0) / 2.0) ** 2)
-    k -= 0.10 * smoothstep(6.0, 9.0, t) * (1 - smoothstep(15.5, 17.5, t))
-    k -= 0.05 * smoothstep(13.0, 15.0, t) * (1 - smoothstep(16.0, 17.0, t))
+    k -= 0.125 * smoothstep(6.5, 9.5, t) * (1 - smoothstep(15.5, 17.5, t))
+    k -= 0.08 * smoothstep(13.0, 15.0, t) * (1 - smoothstep(16.0, 17.0, t))
     return k
 
 
@@ -355,8 +356,8 @@ def make_body_texture(W=4096, H=1024):
 
     # 바탕: 반투명한 연살구빛, 배쪽은 푸르스름한 흰빛, 옆구리는 노르스름
     base = np.zeros((H, W, 3))
-    dorsal = np.array([0.82, 0.56, 0.40])
-    flank = np.array([0.88, 0.68, 0.46])
+    dorsal = np.array([0.78, 0.58, 0.44])
+    flank = np.array([0.84, 0.68, 0.52])
     ventral = np.array([0.78, 0.80, 0.84])
     wd = smoothstep(-0.1, 0.9, zl)[..., None]
     wv = smoothstep(0.0, -0.9, zl)[..., None]
@@ -388,7 +389,7 @@ def make_body_texture(W=4096, H=1024):
         return 1 - smoothstep(width / 2 - soft, width / 2 + soft, d)
 
     # 갑각(머리가슴): 등 앞쪽 위에서 뒤아래로 비스듬히 내려가는 넓은 띠
-    for c, w in [(0.9, 0.42), (2.35, 0.62), (3.85, 0.62), (5.05, 0.38)]:
+    for c, w in [(0.9, 0.34), (2.35, 0.48), (3.85, 0.48), (5.05, 0.30)]:
         shift = 0.75 * (1 - zl) + 0.12 * edge_noise
         center = c + shift
         stripe = np.maximum(stripe, band(center - 0.0, w, 0.07) * smoothstep(-0.95, -0.35, zl)
@@ -401,7 +402,7 @@ def make_body_texture(W=4096, H=1024):
         slant = -0.10 * (1 - zl) * Ls          # 아래로 갈수록 살짝 앞으로
         taper = 0.55 + 0.45 * smoothstep(-0.8, 0.6, zl)
         c1 = s0 + 0.42 * Ls + slant + 0.06 * edge_noise
-        stripe = np.maximum(stripe, band(c1, 0.48 * Ls * taper, 0.05) * smoothstep(-0.92, -0.5, zl))
+        stripe = np.maximum(stripe, band(c1, 0.40 * Ls * taper, 0.06) * smoothstep(-0.92, -0.5, zl))
         c2 = s0 + 0.86 * Ls + slant + 0.04 * edge_noise
         stripe = np.maximum(stripe, 0.85 * band(c2, 0.11 * Ls * taper, 0.03) * smoothstep(-0.7, -0.2, zl))
         # 마디 앞쪽(겹치는 부분)은 살짝 진하게
@@ -413,8 +414,8 @@ def make_body_texture(W=4096, H=1024):
     stripe = np.clip(stripe * (0.9 + 0.15 * noise), 0, 1)
 
     # 줄무늬 색: 적갈색, 아래쪽은 푸른/보랏빛이 섞임
-    brown = np.array([0.26, 0.07, 0.03])
-    dark = np.array([0.12, 0.035, 0.02])
+    brown = np.array([0.30, 0.10, 0.05])
+    dark = np.array([0.16, 0.05, 0.03])
     blue = np.array([0.20, 0.22, 0.42])
     blue_w = (smoothstep(0.4, -0.6, zl) * 0.55)[..., None]
     core = smoothstep(0.55, 1.0, stripe)[..., None]
@@ -532,11 +533,11 @@ def make_rostrum(root, mat):
     tooth_pos = np.linspace(0.05, 0.86, n_teeth)
     for k, tp in enumerate(tooth_pos):
         d = s - tp
-        w = 0.045
+        w = 0.032
         saw = np.where((d > -w) & (d < 0), (d + w) / w, 0.0)
         teeth = np.maximum(teeth, saw)
-    height = 0.10 + 0.34 * smoothstep(0.0, 0.25, s) * (1 - smoothstep(0.55, 1.0, s)) + 0.04
-    tooth_h = 0.22 * (1 - 0.6 * s)
+    height = 0.09 + 0.24 * smoothstep(0.0, 0.25, s) * (1 - smoothstep(0.55, 1.0, s)) + 0.04
+    tooth_h = 0.12 * (1 - 0.5 * s)
     top_z = top_pts[:, 1] + height * 0.5 + teeth * tooth_h
     bot_z = top_pts[:, 1] - height * 0.5
     # 아래 톱니 1개
@@ -608,7 +609,7 @@ def make_eyes(root, eye_mat, stalk_mat):
         tip = np.array([base[0] - 0.55, base[1] - 0.42 * side, base[2] + 0.18])
         limb(f"EyeStalk_{side}", [base, (base + tip) / 2 + np.array([0, 0, 0.04]), tip],
              0.17, 0.2, stalk_mat, root, n=12, ring=14)
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=24, radius=0.40,
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=24, radius=0.34,
                                              location=tuple(tip + np.array([-0.25, -0.1 * side, 0.03])))
         eye = bpy.context.active_object
         eye.name = f"Eye_{side}"
@@ -665,7 +666,7 @@ def make_antennae(root, ant_mat, scale_mat, pedu_mat):
 
 def leg_ctrl(t_attach, side, length, fwd, spread, lift=0.0):
     """걷는다리 제어점: 몸 밑에서 시작해 무릎을 굽히고 아래·앞으로."""
-    base = body_point(t_attach, 0.30 * side, -half_h(t_attach) * 0.78)
+    base = body_point(t_attach, 0.16 * side, -half_h(t_attach) * 0.80)
     out = -side  # 월드 Y 방향 (side=+1 → -Y)
     L = length
     p1 = base + np.array([-0.15 * fwd * L, out * 0.25 * spread, -0.18 * L])            # coxa
@@ -679,57 +680,60 @@ def make_legs(root, leg_mat, claw_mat):
     # 제3턱다리(3rd maxilliped): 길게 앞으로 뻗음
     for side in (1, -1):
         base = body_point(0.6, 0.25 * side, -half_h(0.6) * 0.7)
-        c = [base, base + np.array([-0.8, -0.25 * side, -0.55]),
-             base + np.array([-1.8, -0.35 * side, -0.95]),
-             base + np.array([-2.9, -0.35 * side, -1.05]),
-             base + np.array([-3.6, -0.3 * side, -0.95])]
-        limb(f"Maxilliped3_{side}", c, 0.09, 0.03, leg_mat, root, n=50, ring=10,
+        c = [base, base + np.array([-0.6, -0.12 * side, -0.45]),
+             base + np.array([-1.4, -0.16 * side, -0.75]),
+             base + np.array([-2.2, -0.16 * side, -0.85]),
+             base + np.array([-2.7, -0.14 * side, -0.78])]
+        limb(f"Maxilliped3_{side}", c, 0.06, 0.02, leg_mat, root, n=50, ring=10,
              joints=(0.3, 0.6))
 
     specs = [  # t,   length, fwd, spread, chela
-        (1.55, 2.8, 1.00, 1.0, True),
-        (2.35, 3.2, 0.75, 1.1, True),
-        (3.15, 3.6, 0.45, 1.2, True),
-        (3.95, 3.9, 0.10, 1.3, False),
-        (4.75, 4.0, -0.18, 1.4, False),
+        (1.55, 2.0, 1.10, 0.30, True),
+        (2.35, 2.3, 0.90, 0.32, True),
+        (3.15, 2.6, 0.65, 0.34, True),
+        (3.95, 2.8, 0.40, 0.36, False),
+        (4.75, 2.9, 0.20, 0.38, False),
     ]
     for li, (t, L, fwd, spread, chela) in enumerate(specs):
         for side in (1, -1):
             # 좌우를 조금 다르게 — 똑같은 대칭은 부자연스러움
             jitter = 0.08 * rng.standard_normal()
             c = leg_ctrl(t, side, L * (1 + 0.03 * side), fwd + jitter, spread)
-            limb(f"Pereiopod{li + 1}_{side}", c, 0.10, 0.032, leg_mat, root, n=60, ring=10,
-                 joints=(0.22, 0.48, 0.72))
+            limb(f"Pereiopod{li + 1}_{side}", c, 0.065, 0.02, leg_mat, root, n=60, ring=10,
+                 joints=(0.22, 0.48, 0.72), joint_bulge=0.08)
             if chela:
                 tip = np.array(c[-1])
                 d = tip - np.array(c[-2])
                 d /= np.linalg.norm(d)
                 perp = np.cross(d, np.array([0, 1.0, 0]))
                 for k, sgn in enumerate((1, -1)):
-                    cc = [tip - d * 0.25, tip + d * 0.12 + perp * 0.06 * sgn, tip + d * 0.42 + perp * 0.02 * sgn]
-                    limb(f"Chela{li + 1}_{side}_{k}", cc, 0.045, 0.01, claw_mat, root, n=14, ring=8)
+                    cc = [tip - d * 0.18, tip + d * 0.08 + perp * 0.04 * sgn, tip + d * 0.28 + perp * 0.015 * sgn]
+                    limb(f"Chela{li + 1}_{side}_{k}", cc, 0.03, 0.008, claw_mat, root, n=14, ring=8)
 
 
 def make_pleopods(root, mat):
-    """헤엄다리: 배마디 1~5 아래, 자루 + 두 갈래(내·외지)."""
+    """헤엄다리: 배마디 1~5 아래. 짧은 자루 + 잎 모양 두 갈래, 옆판 밑에 반쯤 가려짐."""
     for i in range(5):
         t = (SEGS[i] + SEGS[i + 1]) / 2
         p, T, N, B = spine_at(t)
         hb = half_h(t)
         for side in (1, -1):
-            base = p - N * hb * 0.82 + B * 0.22 * side
+            base = p - N * hb * 0.70 + B * 0.10 * side
             down = -N
             fwd = -T
-            L = 2.0 - 0.15 * i
-            ped_end = base + down * L * 0.55 + fwd * L * 0.25 + B * 0.12 * side
-            limb(f"PleopodBase{i + 1}_{side}", [base, base + down * 0.3 + fwd * 0.05, ped_end],
-                 0.13, 0.09, mat, root, n=16, ring=10, flat=0.55, up=tuple(T))
-            for k, (a, ln) in enumerate([(0.25, 1.6), (-0.12, 1.35)]):
-                d2 = down * math.cos(a) + T * math.sin(a) * -1 + fwd * 0.1
-                end = ped_end + d2 * ln * (1 - 0.06 * i) + B * 0.06 * side * (k * 2 - 1)
-                mid = (ped_end + end) / 2 + T * 0.1
-                limb(f"PleopodRamus{i + 1}_{side}_{k}", [ped_end, mid, end], 0.09, 0.012, mat, root,
-                     n=20, ring=8, flat=0.45, up=tuple(T))
+            L = 0.8 - 0.05 * i
+            ped_end = base + down * L * 0.75 + fwd * L * 0.15
+            limb(f"PleopodBase{i + 1}_{side}", [base, base + down * 0.3, ped_end],
+                 0.10, 0.07, mat, root, n=14, ring=10, flat=0.5, up=tuple(T))
+            for k, (a, ln, w) in enumerate([(0.15, 1.5, 0.13), (-0.10, 1.3, 0.11)]):
+                d2 = down * math.cos(a) + fwd * math.sin(a) + fwd * 0.25
+                d2 /= np.linalg.norm(d2)
+                end = ped_end + d2 * ln * (1 - 0.06 * i) + B * 0.04 * side * (k * 2 - 1)
+                mid = (ped_end + end) / 2 - fwd * 0.06
+                pts = catmull([ped_end, mid, end], 24)
+                outline = lambda s_, w=w: w * math.sin(math.pi * min(1.0, 0.15 + 0.85 * s_)) ** 0.7 + 0.01
+                flat_blade(f"PleopodRamus{i + 1}_{side}_{k}", outline, pts, up_hint=tuple(T),
+                           thickness=0.02, ring=14, mat=mat, parent=root)
 
 
 def make_tailfan(root, mat_uro):
@@ -854,10 +858,11 @@ def build():
     pale_leg = (0.90, 0.88, 0.80)
     leg_mat = mat_ramp("Legs", [(0.0, (0.85, 0.50, 0.35)), (0.2, (0.92, 0.86, 0.74)),
                                 (0.5, (0.62, 0.78, 0.96)), (0.75, (1.0, 0.82, 0.18)),
-                                (1.0, (0.98, 0.72, 0.10))], sss=0.35, coat=0.6)
+                                (1.0, (0.98, 0.72, 0.10))], sss=0.5, coat=0.4, transmission=0.3)
     claw_mat = mat_ramp("Chela", [(0.0, (1.0, 0.78, 0.12)), (1.0, (0.95, 0.68, 0.08))], sss=0.3)
-    pleo_mat = mat_ramp("Pleopods", [(0.0, (0.82, 0.52, 0.36)), (0.3, (0.98, 0.82, 0.25)),
-                                     (0.65, (0.70, 0.85, 0.30)), (1.0, (0.45, 0.70, 0.95))], sss=0.35)
+    pleo_mat = mat_ramp("Pleopods", [(0.0, (0.80, 0.55, 0.40)), (0.35, (0.95, 0.80, 0.30)),
+                                     (0.7, (0.75, 0.82, 0.35)), (1.0, (0.55, 0.72, 0.85))],
+                        sss=0.5, transmission=0.3)
     ant_mat = mat_ramp("Antenna", [(0.0, (0.70, 0.28, 0.20)), (0.3, (0.80, 0.42, 0.34)),
                                    (1.0, (0.88, 0.66, 0.58))], sss=0.3, coat=0.4)
     pedu_mat = mat_ramp("Peduncle", [(0.0, (0.78, 0.50, 0.36)), (1.0, (0.70, 0.36, 0.24))], sss=0.3)
