@@ -56,11 +56,7 @@ for o in list(bpy.context.scene.objects):
     elif n in ("Telson", "Setae") or n.startswith("Uropod"):
         parts["Tail"].append(b)
     elif n.startswith("Traced_"):
-        top = max(b.verts, key=lambda v: v.co.z).co.copy()
-        par = CHAIN[chain_index(top.x)]
-        _, i, side = n.split("_")
-        name = f"Leg_{i}_{side}" if par == "Body" else f"Pleo{par[-1] if par.startswith('Seg') else 'T'}_{i}_{side}"
-        apps.append((name, b, top, par))
+        b.free()                      # replaced by the cleaned limbs below
     else:
         parts["Body"].append(b)
 
@@ -126,13 +122,134 @@ def make(name, bms, pivot, parent, decimate):
     return ob
 
 
+# ---------------------------------------------------------------------------
+import json, math
+import numpy as np
+
+LIMBS = json.load(open(os.path.join(HERE, "reference", "limbs.json")))
+
+
+def wpt(x, y):
+    return np.array([(x - 300) * S, 0.0, (50 - y) * S])
+
+
+def tube_bm(P, R, ring=12, cap=4):
+    """Closed tube along P (n,3) with radii R and hemispherical end caps."""
+    n = len(P)
+    T = np.gradient(P, axis=0)
+    T /= np.linalg.norm(T, axis=1)[:, None] + 1e-12
+    ref = np.array([0.0, 1.0, 0.0])
+    N = np.cross(T[0], ref)
+    if np.linalg.norm(N) < 1e-6:
+        N = np.cross(T[0], [1.0, 0, 0])
+    N /= np.linalg.norm(N)
+    frames = []
+    for i in range(n):
+        if i:
+            N = N - np.dot(N, T[i]) * T[i]
+            N /= np.linalg.norm(N) + 1e-12
+        frames.append((N.copy(), np.cross(T[i], N)))
+    rings = []   # (centre, N, B, radius)
+    for k in range(cap, 0, -1):
+        a = k / cap * math.pi / 2
+        rings.append((P[0] - T[0] * R[0] * math.sin(a), *frames[0], R[0] * math.cos(a)))
+    for i in range(n):
+        rings.append((P[i], *frames[i], R[i]))
+    for k in range(1, cap + 1):
+        a = k / cap * math.pi / 2
+        rings.append((P[-1] + T[-1] * R[-1] * math.sin(a), *frames[-1], R[-1] * math.cos(a)))
+    b = bmesh.new()
+    rv = []
+    for c, Nn, Bn, r in rings:
+        if r < 1e-5:
+            rv.append([b.verts.new(c)])
+            continue
+        rv.append([b.verts.new(c + (math.cos(t) * Nn + math.sin(t) * Bn) * r)
+                   for t in np.linspace(0, 2 * math.pi, ring, endpoint=False)])
+    for A, B_ in zip(rv[:-1], rv[1:]):
+        if len(A) == 1 and len(B_) == 1:
+            continue
+        for q in range(ring):
+            if len(A) == 1:
+                b.faces.new((A[0], B_[q], B_[(q + 1) % ring]))
+            elif len(B_) == 1:
+                b.faces.new((A[q], B_[0], A[(q + 1) % ring]))
+            else:
+                b.faces.new((A[q], B_[q], B_[(q + 1) % ring], A[(q + 1) % ring]))
+    bmesh.ops.recalc_face_normals(b, faces=b.faces)
+    uv = b.loops.layers.uv.verify()
+    for f in b.faces:
+        for l in f.loops:
+            x, _, z = l.vert.co
+            l[uv].uv = (x / (S * 600) + 0.5, z / (S * 209) + 1 - 50 / 209)
+    return b
+
+
+def build_limbs(nodes):
+    order = sorted(range(len(LIMBS)), key=lambda k: LIMBS[k]["base_dist"])
+    placed = {}   # (k, side) -> list of (px points, node) per segment
+    kinds = {}
+    for k in order:
+        L = LIMBS[k]
+        P = np.array(L["pts"], float)
+        R = np.array(L["r"], float) * S
+        Lpx = L["len"]
+        nseg = 1 if L["static"] or Lpx < 12 else 2 if Lpx < 30 else 3 if Lpx < 70 else 5
+        cuts = np.linspace(0, len(P) - 1, nseg + 1).round().astype(int)
+        # where does it attach?
+        par_k, par_seg = None, None
+        if L["base_dist"] > 3:
+            best = 5.0
+            for (kk, sd), segs in placed.items():
+                if sd != 1:
+                    continue
+                for si, (pp, _) in enumerate(segs):
+                    d = np.min(np.linalg.norm(pp - P[0], axis=1))
+                    if d < best:
+                        best, par_k, par_seg = d, kk, si
+        bx = (P[0, 0] - 300) * S
+        if par_k is not None:
+            kind = kinds[par_k]
+        elif L["static"]:
+            kind = "S"
+        else:
+            ci = chain_index(bx)
+            kind = "A" if (ci == 0 and P[0, 0] < 130 and Lpx > 25) else "W" if ci == 0 else ("P%d" % ci if ci < 7 else "T")
+        kinds[k] = kind
+        for side in (1, -1):
+            y0 = -side * (0.15 + 0.35 * L["depth"])
+            Wp = np.array([wpt(x, y) for x, y in P])
+            t = np.linspace(0, 1, len(P))
+            splay = 0 if kind == "S" else 0.45 * min(1, Lpx / 40) * t ** 1.3
+            Wp[:, 1] = y0 - side * splay
+            segs = []
+            for si in range(nseg):
+                a, b_ = cuts[si], cuts[si + 1]
+                if b_ - a < 1:
+                    b_ = a + 1
+                pts, rr = Wp[a:b_ + 1], R[a:b_ + 1]
+                if len(pts) < 2:
+                    continue
+                if par_k is not None:
+                    parent = placed[(par_k, side)][par_seg][1] if si == 0 else segs[-1][1]
+                elif si == 0:
+                    parent = nodes[CHAIN[chain_index(bx)]]
+                else:
+                    parent = segs[-1][1]
+                piv = Vector(pts[0])
+                bmh = tube_bm(pts, np.maximum(rr, 0.012))
+                ob = make(f"L_{kind}_{k}_{side}_{si}", [bmh], piv, parent, 1.0)
+                segs.append((P[a:b_ + 1], ob))
+            placed[(k, side)] = segs
+    print("limbs", len(LIMBS), "kinds", {v: list(kinds.values()).count(v) for v in set(kinds.values())})
+
+
 nodes = {}
 prev = None
 for n in CHAIN:
     nodes[n] = make(n, parts[n], pivots[n], prev, 1.0)
     prev = nodes[n]
-for name, b, base, par in apps:
-    make(name, [b], base, nodes[par], 1.0)
+build_limbs(nodes)
 
 # Centre the whole prawn: shift the root so the bounding box centre is at origin.
 bpy.context.view_layer.update()
