@@ -185,6 +185,18 @@ def tube_bm(P, R, ring=12, cap=4):
     return b
 
 
+_bvh = {}
+
+
+def body_bvh(ob):
+    from mathutils.bvhtree import BVHTree
+    if ob.name not in _bvh:
+        M = ob.matrix_world
+        _bvh[ob.name] = BVHTree.FromPolygons([M @ v.co for v in ob.data.vertices],
+                                             [tuple(f.vertices) for f in ob.data.polygons])
+    return _bvh[ob.name]
+
+
 def build_limbs(nodes):
     order = sorted(range(len(LIMBS)), key=lambda k: LIMBS[k]["base_dist"])
     placed = {}   # (k, side) -> list of (px points, node) per segment
@@ -201,15 +213,17 @@ def build_limbs(nodes):
         if L["base_dist"] > 3:
             best = 5.0
             for (kk, sd), segs in placed.items():
-                if sd != 1:
+                if sd != 1 or LIMBS[kk]["static"]:
                     continue
-                for si, (pp, _) in enumerate(segs):
+                for si, (pp, _, _y) in enumerate(segs):
                     d = np.min(np.linalg.norm(pp - P[0], axis=1))
                     if d < best:
                         best, par_k, par_seg = d, kk, si
         bx = (P[0, 0] - 300) * S
         if par_k is not None:
             kind = kinds[par_k]
+            pp_all = np.vstack([q[0] for q in placed[(par_k, 1)]])
+            pidx = int(np.argmin(np.linalg.norm(pp_all - P[0], axis=1)))
         elif L["static"]:
             kind = "S"
         else:
@@ -222,6 +236,9 @@ def build_limbs(nodes):
             t = np.linspace(0, 1, len(P))
             splay = 0 if kind == "S" else 0.45 * min(1, Lpx / 40) * t ** 1.3
             Wp[:, 1] = y0 - side * splay
+            if par_k is not None:
+                Yp = np.concatenate([q[2] for q in placed[(par_k, side)]])
+                Wp[:, 1] = Yp[pidx] - side * splay
             segs = []
             for si in range(nseg):
                 a, b_ = cuts[si], cuts[si + 1]
@@ -236,10 +253,20 @@ def build_limbs(nodes):
                     parent = nodes[CHAIN[chain_index(bx)]]
                 else:
                     parent = segs[-1][1]
+                ycol = pts[:, 1].copy()
+                if par_k is None and si == 0:
+                    # root outside the body surface? grow a stub from just inside it
+                    loc, nor, _, d = body_bvh(parent).find_nearest(Vector(pts[0]))
+                    if loc is not None and (Vector(pts[0]) - loc).dot(nor) > 0 and d > 0.01:
+                        inner = np.array(loc - nor * 0.05)
+                        n = max(2, int(np.ceil((d + 0.05) / 0.05)))
+                        stub = np.linspace(inner, pts[0], n + 1)[:-1]
+                        pts = np.vstack([stub, pts])
+                        rr = np.concatenate([np.full(len(stub), rr[0]), rr])
                 piv = Vector(pts[0])
                 bmh = tube_bm(pts, np.maximum(rr, 0.012))
                 ob = make(f"L_{kind}_{k}_{side}_{si}", [bmh], piv, parent, 1.0)
-                segs.append((P[a:b_ + 1], ob))
+                segs.append((P[a:b_ + 1], ob, ycol))
             placed[(k, side)] = segs
     print("limbs", len(LIMBS), "kinds", {v: list(kinds.values()).count(v) for v in set(kinds.values())})
 
