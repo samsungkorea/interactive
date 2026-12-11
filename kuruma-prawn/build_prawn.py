@@ -263,8 +263,8 @@ SEAM_PHASE = -math.pi / 2
 
 # 위아래 반높이 b(t), 좌우 반폭 a(t)
 _T = [-0.7, -0.3, 0.0, 0.6, 2.0, 4.0, 5.6, 7.4, 9.2, 10.9, 12.5, 14.0, 15.2, 16.25, 17.5, 19.0]
-_B = [0.22, 0.40, 0.52, 0.88, 1.25, 1.38, 1.40, 1.36, 1.27, 1.13, 0.98, 0.80, 0.64, 0.50, 0.30, 0.05]
-_A = [0.18, 0.33, 0.42, 0.66, 0.95, 1.02, 1.00, 0.96, 0.90, 0.80, 0.68, 0.55, 0.45, 0.36, 0.26, 0.05]
+_B = [0.38, 0.58, 0.72, 0.98, 1.25, 1.38, 1.40, 1.36, 1.27, 1.13, 0.98, 0.80, 0.64, 0.50, 0.30, 0.05]
+_A = [0.30, 0.45, 0.55, 0.74, 0.95, 1.02, 1.00, 0.96, 0.90, 0.80, 0.68, 0.55, 0.45, 0.36, 0.26, 0.05]
 
 
 def uofs(t):
@@ -272,7 +272,7 @@ def uofs(t):
 
 
 def half_h(t):
-    return 1.16 * float(np.interp(t, _T, _B))
+    return 1.0 * float(np.interp(t, _T, _B))
 
 
 def half_w(t):
@@ -324,22 +324,34 @@ def body_point(t, side, up):
     return p + B * side + N * up
 
 
-def section_shape(t, phi, scale=1.0, keel=0.0):
-    """새우 단면: 등은 둥글고, 옆판(pleura)이 아래로 내려오며, 배 밑은 좁다."""
+def section_shape(t, phi, scale=1.0, keel=0.0, pleura=0.0):
+    """새우 단면.
+    위쪽: 둥근 등.  아래쪽: 옆판(pleura)이 바깥에서 아래로 늘어지고,
+    그 안쪽은 배 밑판(sternum)으로 비스듬히 올라감 → 옆에서 보면 마디마다 둥근 치맛자락.
+    pleura: 옆판이 내려오는 깊이(반높이 b 대비)."""
     a, b = half_w(t) * scale, half_h(t) * scale
     c, s = math.cos(phi), math.sin(phi)
-    # 위쪽은 둥근 초타원, 아래쪽은 좁아짐
     if s >= 0:
         e = 2.2
         x = a * math.copysign(abs(c) ** (2 / e), c)
         y = b * abs(s) ** (2 / e)
         y += keel * math.exp(-(c / 0.12) ** 2)   # 등 용골
+        return x, y
+    q = abs(s)                       # 0 = 옆구리, 1 = 배 한가운데
+    sg = 1.0 if c >= 0 else -1.0
+    edge = 0.72                      # 옆판 가장자리에 해당하는 q
+    low = 1.0 + pleura               # 옆판 끝 깊이
+    stern = 0.62                     # 배 밑판 높이
+    if q <= edge:
+        r = q / edge
+        x = a * (1 - 0.18 * r * r)
+        y = -b * low * math.sin(0.5 * math.pi * r) ** 0.9
     else:
-        e = 2.6
-        narrow = 1.0 - 0.35 * abs(s) ** 3
-        x = a * narrow * math.copysign(abs(c) ** (2 / e), c)
-        y = -b * 0.92 * abs(s) ** (2 / e)
-    return x, y
+        r = (q - edge) / (1 - edge)
+        r2 = r * r * (3 - 2 * r)
+        x = a * 0.82 * (1 - r) ** 0.8
+        y = -b * (low - (low - stern) * r2)
+    return sg * x, y
 
 
 # ---------------------------------------------------------------------------
@@ -446,8 +458,8 @@ def make_body_texture(W=4096, H=1024):
 # ---------------------------------------------------------------------------
 # 각 부위
 # ---------------------------------------------------------------------------
-def body_shell(name, t0, t1, mat, root, n=60, tuck=0.93, flare=1.03, keel=0.0, ring=48,
-               cap_start=False, cap_end=False, keel_fn=None):
+def body_shell(name, t0, t1, mat, root, n=60, tuck=0.93, flare=1.03, keel=0.0, ring=56,
+               cap_start=False, cap_end=False, keel_fn=None, pleura_fn=None):
     ts = np.linspace(t0, t1, n)
     pts = np.array([spine_at(t)[0] for t in ts])
     fr = [np.array(x) for x in zip(*[spine_at(t)[1:] for t in ts])]
@@ -457,13 +469,14 @@ def body_shell(name, t0, t1, mat, root, n=60, tuck=0.93, flare=1.03, keel=0.0, r
         sc = tuck + (1 - tuck) * smoothstep(0.0, 0.3, s)
         sc *= 1 + (flare - 1) * smoothstep(0.75, 1.0, s)
         k = keel_fn(ts[i]) if keel_fn else keel
-        return section_shape(ts[i], phi, sc, k)
+        pl = pleura_fn(s, ts[i]) if pleura_fn else 0.0
+        return section_shape(ts[i], phi, sc, k, pl)
 
     ob = tube(name, pts, sec, ring=ring, u_range=(uofs(t0), uofs(t1)),
               cap_start=cap_start, cap_end=cap_end, mat=mat, parent=root,
               frames_override=(fr[0], fr[1], fr[2]), phase=SEAM_PHASE)
     sol = ob.modifiers.new("Shell", "SOLIDIFY")
-    sol.thickness = 0.035
+    sol.thickness = 0.012
     sol.offset = -1
     sub = ob.modifiers.new("Smooth", "SUBSURF")
     sub.levels = 1
@@ -478,14 +491,20 @@ def make_body(root, body_mat):
     def cara_keel(t):
         return 0.10 * smoothstep(0.5, 1.5, t) * (1 - smoothstep(4.6, 5.6, t))
     parts.append(body_shell("Carapace", -0.7, CARA[1] + 0.15, body_mat, root, n=80,
-                            tuck=1.0, flare=1.025, keel_fn=cara_keel, cap_start=True))
+                            tuck=1.0, flare=1.015, keel_fn=cara_keel, cap_start=True,
+                            pleura_fn=lambda s, t: 0.22 * smoothstep(-0.3, 1.2, t)))
     # 배마디 1~6
     for i in range(6):
         t0 = SEGS[i] - 0.28
         t1 = SEGS[i + 1] + 0.02
         keel = 0.0 if i < 3 else 0.06 + 0.03 * (i - 3)
-        parts.append(body_shell(f"Abdomen_{i + 1}", t0, t1, body_mat, root, n=40,
-                                tuck=0.92, flare=1.035, keel=keel))
+        depth = [0.34, 0.36, 0.34, 0.28, 0.20, 0.08][i]
+
+        def lobe(s, t, d=depth):
+            # 마디 가운데가 가장 깊고 이음부는 얕은 둥근 치맛자락
+            return d * math.sin(math.pi * min(1.0, max(0.0, (s - 0.02) / 0.96))) ** 0.55
+        parts.append(body_shell(f"Abdomen_{i + 1}", t0, t1, body_mat, root, n=48,
+                                tuck=0.975, flare=1.01, keel=keel, pleura_fn=lobe))
     # 꼬리마디(telson) — 납작하고 뾰족함
     ts = np.linspace(TELSON[0], TELSON[1], 40)
     pts = np.array([spine_at(t)[0] for t in ts])
@@ -605,15 +624,15 @@ def mirror_y(ctrl):
 
 def make_eyes(root, eye_mat, stalk_mat):
     for side in (1, -1):
-        base = body_point(0.15, 0.30 * side, 0.45)
-        tip = np.array([base[0] - 0.55, base[1] - 0.42 * side, base[2] + 0.18])
+        base = body_point(0.0, 0.22 * side, 0.18)
+        tip = np.array([base[0] - 0.42, base[1] - 0.36 * side, base[2] + 0.06])
         limb(f"EyeStalk_{side}", [base, (base + tip) / 2 + np.array([0, 0, 0.04]), tip],
              0.17, 0.2, stalk_mat, root, n=12, ring=14)
         bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=24, radius=0.34,
-                                             location=tuple(tip + np.array([-0.25, -0.1 * side, 0.03])))
+                                             location=tuple(tip + np.array([-0.2, -0.08 * side, 0.0])))
         eye = bpy.context.active_object
         eye.name = f"Eye_{side}"
-        eye.scale = (1.0, 0.95, 0.92)
+        eye.scale = (1.12, 0.95, 1.0)
         eye.data.materials.append(eye_mat)
         bpy.ops.object.shade_smooth()
         eye.parent = root
@@ -666,7 +685,7 @@ def make_antennae(root, ant_mat, scale_mat, pedu_mat):
 
 def leg_ctrl(t_attach, side, length, fwd, spread, lift=0.0):
     """걷는다리 제어점: 몸 밑에서 시작해 무릎을 굽히고 아래·앞으로."""
-    base = body_point(t_attach, 0.16 * side, -half_h(t_attach) * 0.80)
+    base = body_point(t_attach, 0.14 * side, -half_h(t_attach) * 0.62)
     out = -side  # 월드 Y 방향 (side=+1 → -Y)
     L = length
     p1 = base + np.array([-0.15 * fwd * L, out * 0.25 * spread, -0.18 * L])            # coxa
@@ -718,14 +737,14 @@ def make_pleopods(root, mat):
         p, T, N, B = spine_at(t)
         hb = half_h(t)
         for side in (1, -1):
-            base = p - N * hb * 0.70 + B * 0.10 * side
+            base = p - N * hb * 0.60 + B * 0.10 * side
             down = -N
             fwd = -T
-            L = 0.8 - 0.05 * i
+            L = 0.85 - 0.05 * i
             ped_end = base + down * L * 0.75 + fwd * L * 0.15
             limb(f"PleopodBase{i + 1}_{side}", [base, base + down * 0.3, ped_end],
                  0.10, 0.07, mat, root, n=14, ring=10, flat=0.5, up=tuple(T))
-            for k, (a, ln, w) in enumerate([(0.15, 1.5, 0.13), (-0.10, 1.3, 0.11)]):
+            for k, (a, ln, w) in enumerate([(0.35, 1.9, 0.12), (0.15, 1.6, 0.10)]):
                 d2 = down * math.cos(a) + fwd * math.sin(a) + fwd * 0.25
                 d2 /= np.linalg.norm(d2)
                 end = ped_end + d2 * ln * (1 - 0.06 * i) + B * 0.04 * side * (k * 2 - 1)
@@ -737,27 +756,28 @@ def make_pleopods(root, mat):
 
 
 def make_tailfan(root, mat_uro):
-    """꼬리부채: 좌우 각각 내지·외지 2장. 옆에서 보이도록 부채를 위아래로 펼침.
+    """꼬리부채: 좌우 각각 내지·외지 2장. 꼬리마디 양옆으로 뒤를 향해 펼침.
     노랑-파랑-적갈 띠."""
     t0 = SEGS[6] - 0.15
     p, T, N, B = spine_at(t0)
     blades = [  # side, 각도(+는 등쪽), 길이, 폭, 옆 오프셋
-        (1, -0.50, 3.5, 0.46, 0.26),
-        (1, -0.20, 3.3, 0.40, 0.16),
-        (-1, 0.06, 3.4, 0.42, 0.12),
-        (-1, 0.30, 3.2, 0.38, 0.22),
+        (1, 0.42, 3.3, 0.48, 0.16),
+        (1, 0.16, 3.1, 0.40, 0.08),
+        (-1, 0.16, 3.1, 0.40, 0.08),
+        (-1, 0.42, 3.3, 0.48, 0.16),
     ]
     for idx, (side, ang, ln, wid, off) in enumerate(blades):
-        plane_up = N * 0.65 + B * side * 0.6
-        plane_up /= np.linalg.norm(plane_up)
-        d = T * math.cos(ang) + plane_up * math.sin(ang)
+        # 부채는 거의 수평면(T,B)에 펼쳐지고, 살짝 아래로 숙임
+        plane_out = B * side * 0.75 + N * 0.66
+        plane_out /= np.linalg.norm(plane_out)
+        d = T * math.cos(ang) + plane_out * math.sin(ang) - N * 0.12
         d /= np.linalg.norm(d)
-        start = p + B * side * off + N * (0.05 * ang)
+        start = p + B * side * off
         bend = np.cross(d, B) * 0.05
         ctrl = [start, start + d * ln * 0.5 + bend, start + d * ln]
         pts = catmull(ctrl, 50)
         outline = lambda s, w=wid: w * (math.sin(math.pi * (0.06 + 0.94 * s ** 1.3)) ** 0.7) * (0.45 + 0.55 * s) + 0.025
-        w_axis = np.cross(B, d)  # 부채 평면 안에서 d에 수직
+        w_axis = np.cross(d, np.cross(plane_out, d))  # 부채 평면 안에서 d에 수직
         flat_blade(f"Uropod_{idx}", outline, pts, up_hint=tuple(w_axis), thickness=0.04,
                    mat=mat_uro, parent=root)
 
@@ -817,6 +837,10 @@ def setup_camera(view):
         cam.location = (9.0, -3, 52)
         tgt = (9.0, 0, -1)
         cam_d.lens = 75
+    elif view == "close":
+        cam.location = (9.0, -46, 1.0)
+        tgt = (9.0, 0, -1.2)
+        cam_d.lens = 85
     else:  # head close-up
         cam.location = (-16, -30, 9)
         tgt = (0.5, 0, -0.5)
@@ -862,7 +886,7 @@ def build():
     claw_mat = mat_ramp("Chela", [(0.0, (1.0, 0.78, 0.12)), (1.0, (0.95, 0.68, 0.08))], sss=0.3)
     pleo_mat = mat_ramp("Pleopods", [(0.0, (0.80, 0.55, 0.40)), (0.35, (0.95, 0.80, 0.30)),
                                      (0.7, (0.75, 0.82, 0.35)), (1.0, (0.55, 0.72, 0.85))],
-                        sss=0.5, transmission=0.3)
+                        sss=0.5, transmission=0.45)
     ant_mat = mat_ramp("Antenna", [(0.0, (0.70, 0.28, 0.20)), (0.3, (0.80, 0.42, 0.34)),
                                    (1.0, (0.88, 0.66, 0.58))], sss=0.3, coat=0.4)
     pedu_mat = mat_ramp("Peduncle", [(0.0, (0.78, 0.50, 0.36)), (1.0, (0.70, 0.36, 0.24))], sss=0.3)
@@ -897,7 +921,7 @@ if __name__ == "__main__":
     out_dir = os.path.join(HERE, "renders")
     os.makedirs(out_dir, exist_ok=True)
     if DO_RENDER:
-        views = ["side", "three", "head", "top"] if VIEW == "all" else [VIEW]
+        views = ["side", "close", "three", "head", "top"] if VIEW == "all" else [VIEW]
         sc = bpy.context.scene
         for v in views:
             if sc.camera:
