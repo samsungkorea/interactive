@@ -8,7 +8,7 @@ import os, sys, bpy, bmesh
 HERE = os.path.dirname(os.path.abspath(__file__))
 S = 0.04
 OUT = sys.argv[-1] if sys.argv[-1].endswith(".glb") else os.path.join(HERE, "kuruma_prawn.glb")
-RATIO = 0.5  # decimate ratio for web size
+RATIO = 1.0  # full detail
 
 bpy.ops.wm.open_mainfile(filepath=os.path.join(HERE, "kuruma_prawn_real.blend"))
 dg = bpy.context.evaluated_depsgraph_get()
