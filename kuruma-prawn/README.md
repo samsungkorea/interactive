@@ -47,3 +47,9 @@ python3 prawn_real.py --view side --bg white    # 사진 2와 같은 정측면(�
 python3 prawn_real.py --view hero --bg dark
 python3 prawn_real.py --view head --bg dark
 ```
+
+## 사진 정합(픽셀 매칭) 워크플로
+1. `python3 trace_appendages.py` – 몸통만 렌더 → 사진 마스크와의 잔여 영역을 골격화해 다리·더듬이를 `reference/appendages.json`으로 추출
+2. `python3 fit_silhouette.py` – 측면 실루엣 IoU 측정 (현재 0.931)
+3. `python3 fit_color.py` – 무조명(albedo) 렌더와 사진의 픽셀 색 오차 측정 (새우 영역 평균 11.9/255, 83% 픽셀이 오차 ≤5)
+4. `python3 prawn_real.py --view side --bg match` – 사진과 같은 정사영 카메라로 렌더 → `renders/compare_photo_vs_model.png`
