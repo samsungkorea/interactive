@@ -240,8 +240,8 @@ def mat_ramp(name, stops, sss=0.45, rough=0.35, coat=0.5, transmission=0.0, axis
 def mat_eye():
     m = bpy.data.materials.new("Eye")
     nt, bsdf = principled(m)
-    set_in(bsdf, "Base Color", (0.04, 0.03, 0.03, 1))
-    set_in(bsdf, "Roughness", 0.35)
+    set_in(bsdf, "Base Color", (0.07, 0.06, 0.055, 1))
+    set_in(bsdf, "Roughness", 0.45)
     set_in(bsdf, "Coat Weight", 0.5)
     set_in(bsdf, "Coat Roughness", 0.02)
     # 겹눈 특유의 푸른 광택
@@ -263,8 +263,8 @@ SEAM_PHASE = -math.pi / 2
 
 # 위아래 반높이 b(t), 좌우 반폭 a(t)
 _T = [-0.7, -0.3, 0.0, 0.6, 2.0, 4.0, 5.6, 7.4, 9.2, 10.9, 12.5, 14.0, 15.2, 16.25, 17.5, 19.0]
-_B = [0.38, 0.58, 0.72, 0.98, 1.25, 1.38, 1.40, 1.36, 1.27, 1.13, 0.98, 0.80, 0.64, 0.50, 0.30, 0.05]
-_A = [0.30, 0.45, 0.55, 0.74, 0.95, 1.02, 1.00, 0.96, 0.90, 0.80, 0.68, 0.55, 0.45, 0.36, 0.26, 0.05]
+_B = [0.52, 0.80, 0.90, 1.06, 1.25, 1.38, 1.40, 1.36, 1.27, 1.13, 0.98, 0.80, 0.64, 0.50, 0.30, 0.05]
+_A = [0.18, 0.34, 0.44, 0.66, 0.95, 1.02, 1.00, 0.96, 0.90, 0.80, 0.68, 0.55, 0.45, 0.36, 0.26, 0.05]
 
 
 def uofs(t):
@@ -324,7 +324,7 @@ def body_point(t, side, up):
     return p + B * side + N * up
 
 
-def section_shape(t, phi, scale=1.0, keel=0.0, pleura=0.0):
+def section_shape(t, phi, scale=1.0, keel=0.0, pleura=0.0, angular=0.0):
     """새우 단면.
     위쪽: 둥근 등.  아래쪽: 옆판(pleura)이 바깥에서 아래로 늘어지고,
     그 안쪽은 배 밑판(sternum)으로 비스듬히 올라감 → 옆에서 보면 마디마다 둥근 치맛자락.
@@ -332,10 +332,15 @@ def section_shape(t, phi, scale=1.0, keel=0.0, pleura=0.0):
     a, b = half_w(t) * scale, half_h(t) * scale
     c, s = math.cos(phi), math.sin(phi)
     if s >= 0:
-        e = 2.2
+        # angular>0 이면 등이 지붕처럼 각지고 옆면에 세로 능선(carina)이 생김
+        e = 2.2 - 0.75 * angular
         x = a * math.copysign(abs(c) ** (2 / e), c)
         y = b * abs(s) ** (2 / e)
-        y += keel * math.exp(-(c / 0.12) ** 2)   # 등 용골
+        y += keel * math.exp(-(c / 0.10) ** 2)   # 등 용골
+        # 옆 능선: 등에서 옆으로 내려오는 중간쯤 살짝 튀어나온 모서리
+        ridge = angular * 0.07 * math.exp(-((abs(c) - 0.55) / 0.07) ** 2)
+        x += math.copysign(ridge * a, c)
+        y += ridge * b * 0.6
         return x, y
     q = abs(s)                       # 0 = 옆구리, 1 = 배 한가운데
     sg = 1.0 if c >= 0 else -1.0
@@ -459,7 +464,7 @@ def make_body_texture(W=4096, H=1024):
 # 각 부위
 # ---------------------------------------------------------------------------
 def body_shell(name, t0, t1, mat, root, n=60, tuck=0.93, flare=1.03, keel=0.0, ring=56,
-               cap_start=False, cap_end=False, keel_fn=None, pleura_fn=None):
+               cap_start=False, cap_end=False, keel_fn=None, pleura_fn=None, angular_fn=None):
     ts = np.linspace(t0, t1, n)
     pts = np.array([spine_at(t)[0] for t in ts])
     fr = [np.array(x) for x in zip(*[spine_at(t)[1:] for t in ts])]
@@ -470,7 +475,8 @@ def body_shell(name, t0, t1, mat, root, n=60, tuck=0.93, flare=1.03, keel=0.0, r
         sc *= 1 + (flare - 1) * smoothstep(0.75, 1.0, s)
         k = keel_fn(ts[i]) if keel_fn else keel
         pl = pleura_fn(s, ts[i]) if pleura_fn else 0.0
-        return section_shape(ts[i], phi, sc, k, pl)
+        ang = angular_fn(ts[i]) if angular_fn else 0.0
+        return section_shape(ts[i], phi, sc, k, pl, ang)
 
     ob = tube(name, pts, sec, ring=ring, u_range=(uofs(t0), uofs(t1)),
               cap_start=cap_start, cap_end=cap_end, mat=mat, parent=root,
@@ -489,10 +495,11 @@ def make_body(root, body_mat):
 
     # 갑각: 뒤쪽 가장자리가 첫 배마디를 덮음
     def cara_keel(t):
-        return 0.10 * smoothstep(0.5, 1.5, t) * (1 - smoothstep(4.6, 5.6, t))
-    parts.append(body_shell("Carapace", -0.7, CARA[1] + 0.15, body_mat, root, n=80,
+        return 0.16 * smoothstep(-0.5, 0.8, t) * (1 - smoothstep(4.8, 5.7, t))
+    parts.append(body_shell("Carapace", -0.3, CARA[1] + 0.15, body_mat, root, n=80,
                             tuck=1.0, flare=1.015, keel_fn=cara_keel, cap_start=True,
-                            pleura_fn=lambda s, t: 0.22 * smoothstep(-0.3, 1.2, t)))
+                            pleura_fn=lambda s, t: 0.22 * smoothstep(-0.3, 1.2, t),
+                            angular_fn=lambda t: 1.0 - 0.6 * smoothstep(3.5, 5.6, t)))
     # 배마디 1~6
     for i in range(6):
         t0 = SEGS[i] - 0.28
@@ -526,67 +533,73 @@ def make_body(root, body_mat):
 
 
 def make_rostrum(root, mat):
-    """이마뿔: 위쪽 톱니 9~10개, 아래 톱니 1개. 갑각 위 능선에서 앞으로 뻗음."""
-    # 2D 윤곽(x: 뒤로 +, z: 위로 +), 갑각 등선을 따라 생성
-    top_pts = []
-    n_teeth = 10
-    x_back = 3.4      # 갑각 위에서 시작하는 위치(t)
-    x_tip = -3.4      # 이마뿔 끝
-    xs = np.linspace(x_back, x_tip, 400)
+    """이마뿔 + 등 능선(post-rostral carina).
+    높은 칼날 모양으로 앞쪽이 살짝 위로 휘고, 위 가장자리에 앞을 향한 톱니 9개, 아래 톱니 1개.
+    등 능선은 갑각 뒤쪽까지 이어짐."""
+    x_back = 5.0      # 갑각 위 능선이 시작하는 위치(t)
+    x_tip = -3.6      # 이마뿔 끝(갑각 앞끝 기준, 앞쪽이 -)
+    xs = np.linspace(x_back, x_tip, 700)
+    s = (x_back - xs) / (x_back - x_tip)          # 0 = 뒤, 1 = 끝
+    p0, T0, N0, _ = spine_at(0)
+    base0 = p0 + N0 * half_h(0)
+    ctr = []
     for x in xs:
         if x >= 0:
             p, T, N, B = spine_at(x)
-            base = p + N * (half_h(x) + 0.08 * smoothstep(0.5, 1.5, x))
-            bx, bz = base[0], base[2]
+            q = p + N * (half_h(x) + 0.16 * smoothstep(-0.5, 0.8, x) * (1 - smoothstep(4.8, 5.7, x)) - 0.03)
+            ctr.append((q[0], q[2]))
         else:
-            p0, T0, N0, _ = spine_at(0)
-            base0 = p0 + N0 * half_h(0)
-            # 앞으로 살짝 올라가는 곡선
-            bx = base0[0] + x
-            bz = base0[2] - 0.10 * x + 0.02 * x * x
-        top_pts.append((bx, bz))
-    top_pts = np.array(top_pts)
-    # 톱니
-    s = (x_back - xs) / (x_back - x_tip)
+            # 앞으로 뻗으며 끝이 위로 들림
+            ctr.append((base0[0] + x, base0[2] + 0.10 + 0.03 * x + 0.045 * x * x))
+    ctr = np.array(ctr)
+    xw, zc = ctr[:, 0], ctr[:, 1]
+
+    # 칼날 높이: 갑각 위 능선은 낮고, 이마뿔 밑동(눈 위)에서 가장 깊고, 끝으로 가늘어짐
+    s0 = (x_back - 0.0) / (x_back - x_tip)        # 갑각 앞끝에 해당하는 s
+    crest = 0.10 + 0.12 * smoothstep(0.0, s0, s)
+    blade = 0.80 * (1 - smoothstep(s0, 1.0, s) ** 0.7)
+    height = np.where(s < s0, crest, np.maximum(blade, 0.04)) + 0.04 * smoothstep(s0 - 0.15, s0, s)
+
+    # 톱니: 갑각 위 2개 + 이마뿔 위 7개, 앞을 향함
     teeth = np.zeros_like(s)
-    tooth_pos = np.linspace(0.05, 0.86, n_teeth)
-    for k, tp in enumerate(tooth_pos):
+    tooth_pos = list(np.linspace(s0 - 0.16, s0 - 0.04, 2)) + list(np.linspace(s0 + 0.03, 0.88, 7))
+    w = 0.042
+    for tp in tooth_pos:
         d = s - tp
-        w = 0.032
-        saw = np.where((d > -w) & (d < 0), (d + w) / w, 0.0)
-        teeth = np.maximum(teeth, saw)
-    height = 0.09 + 0.24 * smoothstep(0.0, 0.25, s) * (1 - smoothstep(0.55, 1.0, s)) + 0.04
-    tooth_h = 0.12 * (1 - 0.5 * s)
-    top_z = top_pts[:, 1] + height * 0.5 + teeth * tooth_h
-    bot_z = top_pts[:, 1] - height * 0.5
+        rise = np.clip((d + w) / w, 0, 1) ** 1.6       # 뒤쪽은 완만히 올라가고
+        drop = d < 0.006                                # 앞쪽은 뚝 떨어짐
+        teeth = np.maximum(teeth, np.where((d > -w) & drop, rise, 0.0))
+    tooth_h = 0.26 * (1 - 0.4 * s)
+    top_z = zc + height * 0.35 + teeth * tooth_h
+    bot_z = zc - height * 0.65
     # 아래 톱니 1개
-    d = s - 0.80
-    bot_z -= np.where((d > -0.05) & (d < 0), (d + 0.05) / 0.05, 0) * 0.09
+    d = s - 0.84
+    bot_z -= np.clip((d + 0.04) / 0.04, 0, 1) * ((d > -0.04) & (d < 0.004)) * 0.12
     # 끝을 뾰족하게
-    taper = 1 - smoothstep(0.9, 1.0, s)
+    taper = 1 - smoothstep(0.93, 1.0, s)
     mid = (top_z + bot_z) / 2
-    top_z = mid + (top_z - mid) * taper
-    bot_z = mid + (bot_z - mid) * taper
-    # 갑각 안쪽으로 들어가도록 아래를 길게
-    bot_z = np.where(xs > 0, bot_z - 0.45, bot_z - 0.25 * smoothstep(-0.6, 0.0, xs))
+    top_z = mid + (top_z - mid) * np.maximum(taper, 0.02)
+    bot_z = mid + (bot_z - mid) * np.maximum(taper, 0.02)
+    # 갑각 쪽 아래는 몸 안으로 파묻음
+    bot_z = np.where(s < s0, bot_z - 0.35, bot_z - 0.30 * (1 - smoothstep(s0, s0 + 0.08, s)))
 
     bm = bmesh.new()
-    thick = lambda ss: 0.07 * (1 - 0.7 * ss) + 0.015
-    ring_top, ring_bot = [], []
+    # 위 가장자리는 얇고(칼날), 아래쪽이 두꺼움
+    th_top = 0.006
+    th_bot = lambda ss: 0.045 * (1 - 0.7 * ss) + 0.008
+    rows = []
     for sign in (1, -1):
         rt, rb = [], []
-        for i, x in enumerate(xs):
-            th = thick(s[i]) * sign
-            rt.append(bm.verts.new((x, th, top_z[i])))
-            rb.append(bm.verts.new((x, th, bot_z[i])))
-        ring_top.append(rt)
-        ring_bot.append(rb)
-    for i in range(len(xs) - 1):
-        for side in (0, 1):
-            f = [ring_top[side][i], ring_top[side][i + 1], ring_bot[side][i + 1], ring_bot[side][i]]
-            bm.faces.new(f if side == 0 else f[::-1])
-        bm.faces.new([ring_top[0][i], ring_top[1][i], ring_top[1][i + 1], ring_top[0][i + 1]])
-        bm.faces.new([ring_bot[0][i + 1], ring_bot[1][i + 1], ring_bot[1][i], ring_bot[0][i]])
+        for i, x in enumerate(xw):
+            rt.append(bm.verts.new((x, th_top * sign, top_z[i])))
+            rb.append(bm.verts.new((x, th_bot(s[i]) * sign, bot_z[i])))
+        rows.append((rt, rb))
+    (t0_, b0_), (t1_, b1_) = rows
+    for i in range(len(xw) - 1):
+        bm.faces.new([t0_[i], t0_[i + 1], b0_[i + 1], b0_[i]])
+        bm.faces.new([t1_[i + 1], t1_[i], b1_[i], b1_[i + 1]])
+        bm.faces.new([t0_[i], t1_[i], t1_[i + 1], t0_[i + 1]])
+        bm.faces.new([b0_[i + 1], b1_[i + 1], b1_[i], b0_[i]])
     me = bpy.data.meshes.new("Rostrum")
     bm.to_mesh(me)
     bm.free()
@@ -603,6 +616,17 @@ def make_rostrum(root, mat):
     me.materials.append(mat)
     ob.parent = root
     return ob
+
+
+def make_carapace_spines(root, mat):
+    """갑각 앞쪽 가시: 더듬이가시(antennal)와 간가시(hepatic)."""
+    for side in (1, -1):
+        for name, t, up, ln in (("AntennalSpine", -0.2, 0.15, 0.45), ("HepaticSpine", 1.3, -0.1, 0.22)):
+            a = half_w(t) * (1.0 if t > 0 else 1.1)
+            base = body_point(t, a * side * 0.98, up * half_h(t))
+            tip = base + np.array([-ln, -0.05 * side, 0.02])
+            limb(f"{name}_{side}", [base + np.array([0.12, 0, 0]), base, tip], 0.07, 0.005, mat, root,
+                 n=12, ring=8)
 
 
 def limb(name, ctrl, r0, r1, mat, root, n=60, ring=12, flat=1.0, up=(0, 0, 1),
@@ -837,6 +861,10 @@ def setup_camera(view):
         cam.location = (9.0, -3, 52)
         tgt = (9.0, 0, -1)
         cam_d.lens = 75
+    elif view == "headside":
+        cam.location = (0.3, -26, 1.2)
+        tgt = (0.3, 0, -0.4)
+        cam_d.lens = 85
     elif view == "close":
         cam.location = (9.0, -46, 1.0)
         tgt = (9.0, 0, -1.2)
@@ -892,8 +920,9 @@ def build():
     pedu_mat = mat_ramp("Peduncle", [(0.0, (0.78, 0.50, 0.36)), (1.0, (0.70, 0.36, 0.24))], sss=0.3)
     scale_mat = mat_ramp("AntennalScale", [(0.0, (0.72, 0.46, 0.34)), (0.6, (0.82, 0.66, 0.56)),
                                            (1.0, (0.62, 0.32, 0.24))], sss=0.3, transmission=0.15)
-    rostrum_mat = mat_ramp("Rostrum", [(0.0, (0.40, 0.12, 0.06)), (0.45, (0.38, 0.10, 0.05)),
-                                       (0.75, (0.60, 0.26, 0.16)), (1.0, (0.78, 0.50, 0.40))], sss=0.2)
+    rostrum_mat = mat_ramp("Rostrum", [(0.0, (0.55, 0.30, 0.20)), (0.45, (0.50, 0.22, 0.12)),
+                                       (0.62, (0.30, 0.09, 0.05)), (0.80, (0.42, 0.16, 0.10)),
+                                       (1.0, (0.70, 0.48, 0.40))], sss=0.08)
     uro_mat = mat_ramp("Uropod", [(0.0, (0.80, 0.55, 0.40)), (0.32, (0.82, 0.58, 0.40)),
                                   (0.42, (1.00, 0.78, 0.05)), (0.58, (0.98, 0.70, 0.03)),
                                   (0.66, (0.06, 0.12, 0.55)), (0.82, (0.10, 0.08, 0.40)),
@@ -903,6 +932,7 @@ def build():
 
     make_body(root, body_mat)
     make_rostrum(root, rostrum_mat)
+    make_carapace_spines(root, rostrum_mat)
     make_eyes(root, eye_mat, pedu_mat)
     make_antennae(root, ant_mat, scale_mat, pedu_mat)
     make_legs(root, leg_mat, claw_mat)
