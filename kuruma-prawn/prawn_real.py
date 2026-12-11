@@ -22,6 +22,7 @@ import build_prawn as H  # 공통 유틸(tube, catmull, 재질 헬퍼 …)
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 QUICK = "--quick" in argv
+APPENDAGES = argv[argv.index("--app") + 1] if "--app" in argv else "traced"
 VIEW = argv[argv.index("--view") + 1] if "--view" in argv else "all"
 BG = argv[argv.index("--bg") + 1] if "--bg" in argv else "both"
 rng = np.random.default_rng(11)
@@ -29,6 +30,10 @@ smooth = H.smoothstep
 
 S = 0.04  # cm / px
 HEIGHT_IMG = None
+PHOTO_IMG = None
+MASK_IMG = None
+PROJECT = True
+DORSAL_OFF = float(os.environ.get('DORSAL_OFF', 0.6))
 
 
 def W(px, py, y=0.0):
@@ -60,11 +65,21 @@ _v_y = [42, 50, 61, 71, 78, 83, 87, 90, 92, 94, 103, 106, 106, 106.5, 105, 103, 
 def dorsal_y(px):
     if px <= 246:
         return float(np.interp(px, _cd_x, _cd_y))
-    return float(np.interp(px, _px, _top_s)) + 0.5
+    return float(np.interp(px, _px, _top_s)) + DORSAL_OFF
+
+
+_bot = np.array([c[3] for c in prof], float)
+# 배마디 구간: 사진의 (다리 지운) 아랫선을 따라가되, 헤엄다리 밑동 몫만큼 약간 위로
+_ab_x = np.arange(250, 497)
+_ab_raw = np.interp(_ab_x, _px, _bot)
+_ab_med = np.array([np.median(_ab_raw[max(0, i - 6):i + 7]) for i in range(len(_ab_raw))])
+_ab_y = np.minimum(_ab_med - 4.0, 125)
 
 
 def ventral_y(px):
-    return float(np.interp(px, _v_x, _v_y))
+    if px < 250:
+        return float(np.interp(px, _v_x, _v_y))
+    return float(np.interp(px, _ab_x, _ab_y))
 
 
 def width_ratio(px):
@@ -294,6 +309,60 @@ def wet_shell(bsdf, sss=0.45, scale=0.2, rough=0.32):
     H.set_in(bsdf, "Specular IOR Level", 0.5)
 
 
+def photo_projection(nt, bsdf, fallback_socket):
+    """사진 2를 옆(Y축 방향)으로 투영해 Base Color 에 연결. 사진 마스크 밖은 fallback 색."""
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(geo.outputs["Position"], sep.inputs[0])
+    # u = (X/S + 300)/600,  v = 1 - (50 - Z/S)/209
+    mu = nt.nodes.new("ShaderNodeMath"); mu.operation = "MULTIPLY_ADD"
+    mu.inputs[1].default_value = 1.0 / (S * 600); mu.inputs[2].default_value = 0.5
+    nt.links.new(sep.outputs[0], mu.inputs[0])
+    mv = nt.nodes.new("ShaderNodeMath"); mv.operation = "MULTIPLY_ADD"
+    mv.inputs[1].default_value = 1.0 / (S * 209); mv.inputs[2].default_value = 1 - 50 / 209
+    nt.links.new(sep.outputs[2], mv.inputs[0])
+    comb = nt.nodes.new("ShaderNodeCombineXYZ")
+    nt.links.new(mu.outputs[0], comb.inputs[0])
+    nt.links.new(mv.outputs[0], comb.inputs[1])
+    ph = nt.nodes.new("ShaderNodeTexImage")
+    ph.image = PHOTO_IMG
+    ph.extension = "EXTEND"
+    ph.interpolation = "Linear"
+    mk = nt.nodes.new("ShaderNodeTexImage")
+    mk.image = MASK_IMG
+    mk.extension = "EXTEND"
+    nt.links.new(comb.outputs[0], ph.inputs[0])
+    nt.links.new(comb.outputs[0], mk.inputs[0])
+    mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"
+    nt.links.new(mk.outputs[0], mix.inputs["Factor"])
+    nt.links.new(fallback_socket, mix.inputs["A"])
+    nt.links.new(ph.outputs[0], mix.inputs["B"])
+    nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+
+
+def load_photo_images():
+    global PHOTO_IMG, MASK_IMG
+    # 사진의 흰 배경 픽셀을 가장 가까운 새우 픽셀 색으로 채운 '확장 사진'
+    # → 모델 가장자리가 1~2px 어긋나도 흰색이 묻지 않음
+    from PIL import Image as _I, ImageFilter as _F
+    from scipy import ndimage as _nd
+    ph = np.asarray(_I.open(os.path.join(HERE, "reference", "side_photo.png")).convert("RGB"))
+    mk = np.asarray(_I.open(os.path.join(HERE, "reference", "side_mask.png")).convert("L")) > 127
+    core = np.asarray(_I.fromarray((mk * 255).astype(np.uint8)).filter(_F.MinFilter(3))) > 127
+    _, (iy, ix) = _nd.distance_transform_edt(~core, return_indices=True)
+    ext = ph[iy, ix]
+    ext[core] = ph[core]
+    path_e = os.path.join(HERE, "reference", "_photo_ext.png")
+    _I.fromarray(ext).save(path_e)
+    PHOTO_IMG = bpy.data.images.load(path_e)
+    PHOTO_IMG.pack()
+    path = os.path.join(HERE, "reference", "_mask_full.png")
+    _I.fromarray(np.full(mk.shape, 255, np.uint8)).save(path)
+    MASK_IMG = bpy.data.images.load(path)
+    MASK_IMG.colorspace_settings.name = "Non-Color"
+    MASK_IMG.pack()
+
+
 def mat_body(img):
     m = bpy.data.materials.new("Shell")
     nt, bsdf = H.principled(m)
@@ -303,6 +372,8 @@ def mat_body(img):
     tx.interpolation = "Cubic"
     nt.links.new(uv.outputs[0], tx.inputs[0])
     nt.links.new(tx.outputs[0], bsdf.inputs["Base Color"])
+    if PROJECT:
+        photo_projection(nt, bsdf, tx.outputs[0])
     wet_shell(bsdf, sss=0.25, scale=0.15)
     H.set_in(bsdf, "Coat Weight", 0.8)
     # 표면: 미세한 오돌토돌 + 큰 굴곡
@@ -334,7 +405,7 @@ def mat_body(img):
     return m
 
 
-def mat_grad(name, stops, sss=0.8, rough=0.35, coat=0.8, transmission=0.0, axis=0):
+def mat_grad(name, stops, sss=0.8, rough=0.35, coat=0.8, transmission=0.0, axis=0, project=False):
     m = bpy.data.materials.new(name)
     nt, bsdf = H.principled(m)
     uv = nt.nodes.new("ShaderNodeUVMap")
@@ -352,6 +423,8 @@ def mat_grad(name, stops, sss=0.8, rough=0.35, coat=0.8, transmission=0.0, axis=
         e = cr.elements.new(p)
         e.color = (*c, 1)
     nt.links.new(ramp.outputs[0], bsdf.inputs["Base Color"])
+    if project and PROJECT:
+        photo_projection(nt, bsdf, ramp.outputs[0])
     wet_shell(bsdf, sss=sss, scale=0.15, rough=rough)
     H.set_in(bsdf, "Coat Weight", coat)
     H.set_in(bsdf, "Transmission Weight", transmission)
@@ -370,6 +443,8 @@ def mat_eye():
     ramp.color_ramp.elements[1].color = (0.22, 0.14, 0.05, 1)
     nt.links.new(vor.outputs["Distance"], ramp.inputs[0])
     nt.links.new(ramp.outputs[0], bsdf.inputs["Base Color"])
+    if PROJECT:
+        photo_projection(nt, bsdf, ramp.outputs[0])
     H.set_in(bsdf, "Roughness", 0.3)
     H.set_in(bsdf, "Coat Weight", 1.0)
     H.set_in(bsdf, "Coat Roughness", 0.02)
@@ -405,6 +480,7 @@ def make_rostrum(root, mat):
         rise = np.clip(1 - (-d) / w, 0, 1) ** 1.4 * ((-d) >= -0.6) * ((-d) <= w)
         tooth = np.maximum(tooth, rise * (2.6 - 0.12 * i))
     top = top - tooth
+    top = top + 1.6 * (1 - smooth(60, 80, xs))   # 끝쪽 윗선: 사진 실루엣에 맞춤
     d = xs - 52
     bot = bot + np.clip(1 - np.abs(d) / 4, 0, 1) * (d < 0.5) * 2.2
     # 갑각 위 부분은 몸 안으로 묻음
@@ -668,36 +744,81 @@ def make_tail(root, m_body, m_uro, setae):
         return a * c, y
     H.tube("Telson", pts, tsec, ring=28, u_range=(u_of(TELSON_X[0]), u_of(TELSON_X[1])), cap_start=False,
            cap_end=True, mat=m_body, parent=root, frames_override=(T, N, B), phase=SEAM)
-    # 꼬리부채 4장: 사진처럼 뒤로 길게, 살짝 아래로 펼침(옆에서 겹쳐 보임)
-    start = W(497, 57)
-    blades = [  # side, 끝 px, 끝 py, 폭px
-        (1, 588, 76, 11.5), (1, 584, 87, 10.5), (-1, 590, 81, 11), (-1, 579, 92, 9.5),
-    ]
-    for idx, (side, ex, ey, wpx) in enumerate(blades):
-        st = start + np.array([0, -side * (0.12 + 0.06 * (idx % 2)), -0.05 * idx])
-        en = W(ex, ey, -side * (0.55 + 0.45 * (idx % 2)))
-        mid = (st + en) / 2 + np.array([0, -side * 0.12, 0.08])
-        pts = H.catmull([st, mid, en], 60)
-        d = en - st
-        d /= np.linalg.norm(d)
-        out = np.array([0, -side * 0.35, 0.94])
-        w_axis = out - d * np.dot(out, d)
-        wcm = wpx * S
-        wfn = lambda s, w=wcm: w * math.sin(math.pi * min(1.0, 0.04 + 0.96 * s ** 0.75)) ** 0.6 * (0.45 + 0.55 * s) + 0.01
-        blade(f"Uropod_{idx}", pts, wfn, w_axis, 0.03, m_uro, root, setae, seta_len=0.14, seta_from=0.55)
+    # 꼬리부채: 사진 윤곽(위·아래 끝선)을 채우도록 맞춘 4장 (앞쪽 2장 + 뒤쪽 2장)
+    ext = json.load(open(os.path.join(HERE, "reference", "side_extents.json")))["tail"]
+    xs_f = np.arange(497, 591, 1.0)
+    tops = np.array([ext[str(int(x))][0] for x in xs_f], float)
+    bots = np.array([ext[str(int(x))][1] for x in xs_f], float)
+    tops = np.convolve(np.pad(tops, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+    bots = np.convolve(np.pad(bots, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+    for idx, (fc, side, yoff) in enumerate([(0.27, 1, 0.30), (0.73, 1, 0.42), (0.30, -1, 0.30), (0.70, -1, 0.42)]):
+        h = bots - tops
+        cz = tops + fc * h
+        hw = 0.30 * h * S
+        pts = np.array([W(x, z, -side * yoff * (0.3 + 0.7 * (x - 497) / 94)) for x, z in zip(xs_f, cz)])
+        hw_s = np.concatenate([hw[:1] * 0.6, hw[1:]])
+        Ls = H.arclen(pts) / H.arclen(pts)[-1]
+        wfn = lambda s_, L=Ls, w=hw_s: float(np.interp(s_, L, w)) * (1 - 0.85 * smooth(0.93, 1.0, s_)) + 0.008
+        blade(f"Uropod_{idx}", pts, wfn, (0, 0, 1), 0.03, m_uro, root, setae, seta_len=0.04, seta_from=0.6)
+
+
+def make_traced(root):
+    """사진 실루엣의 뼈대(skeleton)에서 추적한 부속지: 굵기·색 모두 사진 픽셀에서."""
+    path = os.path.join(HERE, "reference", "appendages.json")
+    if not os.path.exists(path):
+        return
+    data = json.load(open(path))
+    m = bpy.data.materials.new("TracedAppendage")
+    nt, bsdf = H.principled(m)
+    attr = nt.nodes.new("ShaderNodeVertexColor")
+    attr.layer_name = "Col"
+    nt.links.new(attr.outputs[0], bsdf.inputs["Base Color"])
+    if PROJECT:
+        photo_projection(nt, bsdf, attr.outputs[0])
+    wet_shell(bsdf, sss=0.3, scale=0.1, rough=0.35)
+    H.set_in(bsdf, "Coat Weight", 0.6)
+    for bi, br in enumerate(data):
+        P_ = np.array(br["pts"], float)          # (px, py)
+        if len(P_) < 3:
+            continue
+        rad = np.array(br["r"], float)
+        cols = np.array(br["rgb"], float) / 255.0
+        for side in (1, -1):
+            yb = -side * (0.15 + 0.35 * br.get("depth", 0.5))
+            pts = np.array([W(x, y, yb) for x, y in P_])
+            n = len(pts)
+            ring = 8
+
+            def sec(i, s_, phi, R=rad):
+                r = max(R[i] * S, 0.012)
+                return math.cos(phi) * r, math.sin(phi) * r
+            ob = H.tube(f"Traced_{bi}_{side}", pts, sec, up_hint=(0, 1, 0), ring=ring, mat=m, parent=root)
+            me = ob.data
+            ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+            vc = np.zeros((len(me.vertices), 4), np.float32)
+            vc[:, 3] = 1
+            for i in range(n):
+                c = cols[i] ** 2.2  # sRGB → linear
+                vc[i * ring:(i + 1) * ring, :3] = c
+            vc[n * ring:, :3] = (cols[0] ** 2.2, cols[-1] ** 2.2)[0] if False else cols[0] ** 2.2
+            if len(vc) > n * ring + 1:
+                vc[n * ring + 1:, :3] = cols[-1] ** 2.2
+            ca.data.foreach_set("color", vc.ravel())
 
 
 # ---------------------------------------------------------------------------
-def build():
+def build(appendages=None):
+    appendages = appendages or APPENDAGES
     H.reset_scene()
     root = bpy.data.objects.new("KurumaPrawn", None)
     bpy.context.collection.objects.link(root)
 
+    load_photo_images()
     tex = make_texture(2048 if QUICK else 4096, 512 if QUICK else 1024)
     m_body = mat_body(tex)
     m_rost = mat_grad("Rostrum", [(0.0, (0.40, 0.16, 0.10)), (0.3, (0.12, 0.05, 0.035)),
                                   (0.6, (0.06, 0.035, 0.03)), (0.85, (0.10, 0.05, 0.04)),
-                                  (1.0, (0.40, 0.30, 0.26))], sss=0.0, coat=0.25)
+                                  (1.0, (0.40, 0.30, 0.26))], sss=0.0, coat=0.25, project=True)
     m_leg = mat_grad("Legs", [(0.0, (0.70, 0.60, 0.40)), (0.3, (0.80, 0.72, 0.30)),
                               (0.55, (0.62, 0.68, 0.36)), (0.75, (0.88, 0.70, 0.16)),
                               (1.0, (0.80, 0.55, 0.14))], sss=0.3, transmission=0.1)
@@ -716,7 +837,8 @@ def build():
                                 (0.42, (0.12, 0.07, 0.05)),
                                 (0.50, (0.95, 0.80, 0.18)), (0.64, (0.98, 0.76, 0.12)),
                                 (0.70, (0.12, 0.14, 0.42)), (0.82, (0.08, 0.06, 0.20)),
-                                (0.90, (0.45, 0.07, 0.04)), (1.0, (0.30, 0.05, 0.03))], sss=0.4)
+                                (0.90, (0.45, 0.07, 0.04)), (1.0, (0.30, 0.05, 0.03))], sss=0.4,
+                       project=True)
     m_setae = mat_grad("Setae", [(0.0, (0.92, 0.88, 0.75)), (1.0, (0.92, 0.88, 0.75))], sss=0.3,
                        transmission=0.5, coat=0.0)
     m_eye = mat_eye()
@@ -734,9 +856,12 @@ def build():
               keel_fn=(lambda x: 0.05) if i >= 3 else None)
     make_rostrum(root, m_rost)
     make_eyes(root, m_eye, m_ped)
-    make_front(root, m_ant, m_scale, m_ped, setae)
-    make_legs(root, m_leg, m_claw, m_mxp)
-    make_pleopods(root, m_pleo, setae)
+    if appendages == "procedural":
+        make_front(root, m_ant, m_scale, m_ped, setae)
+        make_legs(root, m_leg, m_claw, m_mxp)
+        make_pleopods(root, m_pleo, setae)
+    elif appendages == "traced":
+        make_traced(root)
     make_tail(root, m_body, m_uro, setae)
     setae.build("Setae", m_setae, root)
     return root
@@ -762,7 +887,27 @@ def setup_scene(bg):
     for ob in [o for o in bpy.data.objects if o.type == "LIGHT"]:
         bpy.data.objects.remove(ob, do_unlink=True)
     c = (0, 0, -0.5)
-    sc.render.film_transparent = bg == "white"
+    sc.render.film_transparent = bg in ("white", "match")
+    if bg == "match":
+        # 비교용: 조명 없이 표면 색(albedo)만 그대로 — 사진 픽셀과 직접 비교하기 위함
+        sc.view_settings.view_transform = "Standard"
+        sc.view_settings.look = "None"
+        sc.view_settings.exposure = 0.0
+        bgn.inputs[1].default_value = 0.0
+        for m in bpy.data.materials:
+            if not m.node_tree:
+                continue
+            nt = m.node_tree
+            for b in [n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"]:
+                src = b.inputs["Base Color"].links[0].from_socket if b.inputs["Base Color"].links else None
+                out = [n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"][0]
+                em = nt.nodes.new("ShaderNodeEmission")
+                if src:
+                    nt.links.new(src, em.inputs["Color"])
+                else:
+                    em.inputs["Color"].default_value = b.inputs["Base Color"].default_value
+                nt.links.new(em.outputs[0], out.inputs["Surface"])
+        return
     if bg == "white":
         bgn.inputs[0].default_value = (1, 1, 1, 1)
         bgn.inputs[1].default_value = 0.12
