@@ -97,12 +97,36 @@ for i in range(len(br)):
 
 # body mask (legs opened away) to decide which end is the base
 mask = np.asarray(Image.open(os.path.join(REF, "side_mask.png")).convert("L")) > 127
-body = ndi.binary_opening(mask, structure=np.ones((3, 3)), iterations=5)
-lab, n = ndi.label(body)
+
+
+def model_body_mask():
+    """Side silhouette of the modelled body shells (not the legs), in photo px."""
+    import bpy
+    from PIL import ImageDraw
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(HERE, "kuruma_prawn_real.blend"))
+    dg = bpy.context.evaluated_depsgraph_get()
+    im = Image.new("L", (mask.shape[1], mask.shape[0]), 0)
+    dr = ImageDraw.Draw(im)
+    for o in bpy.context.scene.objects:
+        if o.type != "MESH" or o.name.startswith("Traced") or o.name == "Setae":
+            continue
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), depsgraph=dg)
+        me.transform(o.matrix_world)
+        V = np.array([(v.co.x / 0.04 + 300, 50 - v.co.z / 0.04) for v in me.vertices])
+        for f in me.polygons:
+            dr.polygon([tuple(V[i]) for i in f.vertices], fill=255)
+        bpy.data.meshes.remove(me)
+    return np.asarray(im) > 0
+
+
+pbody = ndi.binary_opening(mask, structure=np.ones((3, 3)), iterations=5)
+lab, n = ndi.label(pbody)
 if n > 1:
-    sizes = ndi.sum(body, lab, range(1, n + 1))
-    body = lab == (1 + int(np.argmax(sizes)))
-dist = ndi.distance_transform_edt(~body)
+    pbody = lab == (1 + int(np.argmax(ndi.sum(pbody, lab, range(1, n + 1)))))
+pdist = ndi.distance_transform_edt(~pbody)     # photo outline: to spot outline strips
+body = model_body_mask()
+Image.fromarray((body * 255).astype(np.uint8)).save(os.path.join(REF, "_model_body_mask.png"))
+dist, (iy, ix) = ndi.distance_transform_edt(~body, return_indices=True)
 
 
 def dist_at(p):
@@ -139,14 +163,44 @@ for P, R, C, depth in chains:
     R2 = gsmooth(R2, 3.0)
     for i in range(1, len(R2)):            # taper: never thicken toward the tip
         R2[i] = min(R2[i], R2[i - 1])
-    R2 = np.clip(R2 * 0.9, 0.7, None)
-    near = np.mean([dist_at(q) <= 2.5 for q in P2])
+    cap = min(3.2, float(np.median(R2)) * 1.4)   # a blob of overlapping legs is not one thick leg
+    R2 = np.clip(np.minimum(R2, cap) * 0.9, 0.7, None)
+    near = np.mean([pdist[int(np.clip(round(q[1]), 0, mask.shape[0] - 1)), int(np.clip(round(q[0]), 0, mask.shape[1] - 1))] <= 2.5 for q in P2])
     static = bool(near > 0.85)
     if static and (P2[:, 0].max() > 240 or P2[:, 1].max() < 35):      # outline strips (abdomen, rostrum crest), not limbs
         continue
     limbs.append({"pts": P2.round(2).tolist(), "r": R2.round(3).tolist(),
                   "rgb": gsmooth(C2, 2).round(1).tolist(), "depth": depth,
                   "len": round(float(L), 1), "static": static, "base_dist": round(float(dist_at(P2[0])), 1)})
+
+
+# Legs whose upper part is hidden in the photo start in mid-air. Give each one
+# a straight upper segment from the nearest point of the body (its coxa), unless
+# it already touches another limb (then it hangs from that limb in the rig).
+order = sorted(range(len(limbs)), key=lambda k: limbs[k]["base_dist"])
+done = []
+for k in order:
+    L = limbs[k]
+    P = np.array(L["pts"])
+    if not L["static"] and L["base_dist"] > 3:
+        touch = L["len"] < 70 and any(np.min(np.linalg.norm(np.array(limbs[j]["pts"]) - P[0], axis=1)) < 5 for j in done if not limbs[j]["static"])
+        if not touch:
+            x, y = int(round(P[0, 0])), int(round(P[0, 1]))
+            bx, by = ix[y, x], iy[y, x]
+            v = np.array([bx, by], float) - P[0]
+            v /= np.linalg.norm(v) + 1e-9
+            root = np.array([bx, by], float) + v * 3          # sink 3 px into the body
+            n = max(2, int(np.linalg.norm(root - P[0]) / STEP))
+            seg = np.linspace(root, P[0], n + 1)[:-1]
+            r0 = L["r"][0]
+            L["pts"] = seg.round(2).tolist() + L["pts"]
+            L["r"] = [round(r0 * 1.1, 3)] * len(seg) + L["r"]
+            L["rgb"] = [L["rgb"][0]] * len(seg) + L["rgb"]
+            L["len"] = round(L["len"] + float(np.linalg.norm(root - P[0])), 1)
+            L["bridged"] = round(float(np.linalg.norm(root - P[0])), 1)
+            L["base_dist"] = 0.0
+    done.append(k)
+print("bridged", sum(1 for l in limbs if "bridged" in l), [l["bridged"] for l in limbs if "bridged" in l])
 
 json.dump(limbs, open(os.path.join(REF, "limbs.json"), "w"))
 print(f"{len(br)} fragments -> {len(chains)} chains -> {len(limbs)} limbs")
