@@ -203,6 +203,7 @@ def build_limbs(nodes):
     import anatomy
     manifest = []
     worst = []
+    cloud = []       # sample points per node (glTF local coords) for the motion check
     for side in (1, -1):
         placed, names = [], []       # (points (n,3), radii) of finished appendages on this side
         # the long antenna goes last: it sweeps back outside everything else
@@ -215,12 +216,18 @@ def build_limbs(nodes):
                 P = np.array(g["pts"], float)
                 W = np.array(g["w"], float)
                 Wp = np.array([wpt(x, y) for x, y in P])
-                depth = A["y0"] + B.get("dy", 0.0) + W * (A["spread"] + s)
+                # leaning appendages: beyond the basal ramp (W = 1) every point keeps a fixed lane
+                # coordinate q in a frame tilted outward by `lean`, so rotating the joints about
+                # that frame's lane axis can never bring two different lanes together
+                lean = np.radians(A.get("lean", 0.0))
+                depth = A["y0"] + B.get("dy", 0.0) + W * ((A["spread"] + s) / np.cos(lean)
+                                                          + np.tan(lean) * (wpt(0, A.get("zref", 100))[2] - Wp[:, 2]))
                 Wp[:, 1] = -side * depth
                 R = np.maximum(np.array(g["r"], float) * S, 0.012)
                 if geo is None and B["parent"] < 0:
                     # sink the root into the body, straight back along the limb, so it is attached
                     dirv = Wp[0] - Wp[1]
+                    dirv[1] = 0.0      # stay in the limb's own lane: never aim across the midline
                     dirv /= np.linalg.norm(dirv) + 1e-9
                     hit = bv.ray_cast(Vector(Wp[0]), Vector(dirv), 2.5)[0]
                     loc, _, _, d = bv.find_nearest(Vector(Wp[0]))
@@ -237,9 +244,9 @@ def build_limbs(nodes):
                         R = np.concatenate([np.full(n, R[0]), R])
                 return Wp, R
 
-            def samples(s):
+            def samples(s, only=None):
                 pts, rad = [], []
-                for B in A["bones"]:
+                for B in (A["bones"] if only is None else [only]):
                     flat = B.get("flat", 1.0)
                     for g in [None] + B.get("extra", []):
                         Wp, R = bone_geo(B, s, g)
@@ -287,9 +294,16 @@ def build_limbs(nodes):
                 name = f"L_{A['kind']}_{A['id']}_{side}_{bi}"
                 piv = Vector(Wp[0])
                 obs.append(make(name, bms, piv, parent, 1.0))
+                if A.get("lean"):
+                    obs[-1]["lean"] = float(A["lean"])
+                Q, QR = samples(s, B)
+                Q = Q - np.array(piv)
+                cloud.append(dict(node=name, p=np.round(np.stack([Q[:, 0], Q[:, 2], -Q[:, 1]], 1), 4).ravel().tolist(),
+                                  r=np.round(QR, 4).tolist()))
                 manifest.append(dict(node=name, appendage=A["name"], part=B["name"], side=side,
                                      parent=parent.name, r_cm=round(float(R[0]), 3)))
     json.dump(manifest, open(os.path.join(HERE, "reference", "anatomy_manifest.json"), "w"), indent=1)
+    json.dump(cloud, open(os.path.join(HERE, "reference", "anatomy_samples.json"), "w"))
     worst.sort()
     print("appendage nodes", len(manifest), "smallest rest clearance (px):", worst[:4])
 
@@ -328,5 +342,5 @@ print("faces", total, "nodes", len(bpy.data.objects))
 for o in bpy.data.objects:
     o.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True, export_yup=True,
-                          export_animations=False)
+                          export_animations=False, export_extras=True)
 print("wrote", OUT, os.path.getsize(OUT))
