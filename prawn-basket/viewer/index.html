@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>소쿠리에 담긴 보리새우</title>
-<meta name="claude:search" content="커다란 빨간 소쿠리에 보리새우 여러 마리가 수북이 담긴 3D 장면. 몸통은 물리 시뮬레이션으로 쌓았고 다리와 더듬이는 중력으로 늘어진 자세다. 위에서 내려다보는 고정 시점이고, 살아 있는 새우처럼 다리와 헤엄다리, 더듬이가 물리 계산으로 서로 밀고 쌓이며, 가끔 꼬리를 튕겨 자리를 바꾸지만 소쿠리 밖으로는 나가지 못한다.">
+<meta name="claude:search" content="커다란 빨간 소쿠리에 보리새우 여러 마리가 수북이 담긴 3D 장면. 몸통은 물리 시뮬레이션으로 쌓았고 다리와 더듬이는 중력으로 늘어진 자세다. 위에서 내려다보는 고정 시점이고, 누르면 그 자리의 새우들이 펄쩍 뛰고, 살아 있는 새우처럼 다리와 헤엄다리, 더듬이가 물리 계산으로 서로 밀고 쌓이며, 가끔 꼬리를 튕겨 자리를 바꾸지만 소쿠리 밖으로는 나가지 못한다.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f2f0,#151312);--ink:light-dark(#1b1614,#efe9e4);--mute:light-dark(#71665f,#a39890)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -246,11 +246,19 @@ function render(T,h){
         M.elements[12]=o3.x;M.elements[13]=o3.y;M.elements[14]=o3.z}
       if(o.im)o.im.setMatrixAt(p.i,M)}}
   for(const o of info)if(o.im)o.im.instanceMatrix.needsUpdate=true;dirty=true}
+// touch: the prawns under the finger leap
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();
+function poke(cx,cy){if(!P.length)return 0;const b=r.domElement.getBoundingClientRect();ptr.set((cx-b.left)/b.width*2-1,-(cy-b.top)/b.height*2+1);ray.setFromCamera(ptr,cam);
+  let n=0;for(const p of P){const d=ray.ray.distanceToPoint(p.c);if(d>7)continue;const s=1-d/7*.5;
+    kick(p,.6+.4*s);p.v.y+=(70+50*rnd())*s;n++}   // on top of the flick: up to ~10 cm into the air
+  return n}
+r.domElement.addEventListener('pointerdown',e=>poke(e.clientX,e.clientY));
+window.__poke=poke;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let last=0,T=0,acc=0;
 // test hooks: advance without drawing, and report the worst overshoot past the basket surface (cm, <=0 is inside)
 window.__run=(sec,opt={})=>{let wb=-1e9,wl=-9,top=0,moved=P.map(p=>p.c.clone());const n=Math.round(sec/H);
-  for(let i=0;i<n;i++){if(opt.storm&&i%12===0)kick(P[Math.floor(rnd()*P.length)],1);substep(true);T+=H;
+  for(let i=0;i<n;i++){if(opt.storm&&i%12===0)kick(P[Math.floor(rnd()*P.length)],1);if(opt.poke&&i%60===0)poke(...opt.poke.map(v=>v+(rnd()-.5)*120));substep(true);T+=H;
     for(let j=0;j<NP;j++){const s=bowl(px[j],py[j],pz[j],nrm)+prb[j];if(s>wb)wb=s;if(py[j]>top)top=py[j]}
     if(i%4===0&&!opt.noRender){render(T,H*4);wl=Math.max(wl,worstLimb)}}
   return{contacts:nC,bodyOvershoot:+wb.toFixed(4),limbOvershoot:+wl.toFixed(4),limbPiecesShifted:shifted,highest:+top.toFixed(2),awake:P.filter(p=>!p.asleep).length,
