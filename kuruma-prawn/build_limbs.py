@@ -174,33 +174,110 @@ for P, R, C, depth in chains:
                   "len": round(float(L), 1), "static": static, "base_dist": round(float(dist_at(P2[0])), 1)})
 
 
-# Legs whose upper part is hidden in the photo start in mid-air. Give each one
-# a straight upper segment from the nearest point of the body (its coxa), unless
-# it already touches another limb (then it hangs from that limb in the rig).
+# ---------------------------------------------------------------------------
+# One leg = one unbranched path from the body to its own tip.
+# The photo skeleton merges legs where they cross or overlap, so a traced piece
+# may start on another leg. Each such piece gets its own upper part:
+#   1. continue straight back along its own direction if that stays on the
+#      photo silhouette until it reaches the body (a leg passing behind another)
+#   2. else run alongside the leg it touches, up to that leg's root
+#   3. else go straight to the nearest point of the body
+# Tiny nubs on another leg (claw fingers, hairs) are dropped: no forks.
+H_, W_ = mask.shape
+
+
+def inb(q):
+    return int(np.clip(round(q[0]), 0, W_ - 1)), int(np.clip(round(q[1]), 0, H_ - 1))
+
+
+def ray_root(P):
+    k = min(5, len(P) - 1)
+    d = P[0] - P[k]
+    d /= np.linalg.norm(d) + 1e-9
+    on = 0
+    for n in range(1, 45):
+        q = P[0] + d * n
+        x, y = inb(q)
+        on += bool(mask[y, x])
+        if body[y, x]:
+            return (q + d * 3) if on / n >= 0.85 else None
+    return None
+
+
+def finish(L, prefix_pts, prefix_r, prefix_rgb, how):
+    P = np.vstack([prefix_pts, np.array(L["pts"])])
+    R = np.concatenate([prefix_r, np.array(L["r"])])
+    C = np.vstack([prefix_rgb, np.array(L["rgb"])])
+    s_ = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    keep = np.concatenate([[True], np.diff(s_) > 1e-6])
+    P, R, C, s_ = P[keep], R[keep], C[keep], s_[keep]
+    m = max(3, int(s_[-1] / STEP) + 1)
+    t = np.linspace(0, s_[-1], m)
+    P = np.stack([np.interp(t, s_, P[:, 0]), np.interp(t, s_, P[:, 1])], 1)
+    R = np.interp(t, s_, R)
+    C = np.stack([np.interp(t, s_, C[:, c]) for c in range(3)], 1)
+    if m > 4:
+        P = np.vstack([P[:1], gsmooth(P, 1.2)[1:-1], P[-1:]])
+    R = gsmooth(R, 2.0)
+    for q in range(1, len(R)):
+        R[q] = min(R[q], R[q - 1])
+    L.update(pts=P.round(2).tolist(), r=R.round(3).tolist(), rgb=C.round(1).tolist(),
+             len=round(float(s_[-1]), 1), base_dist=0.0, root=how)
+
+
 order = sorted(range(len(limbs)), key=lambda k: limbs[k]["base_dist"])
-done = []
+done, dropped = [], []
 for k in order:
     L = limbs[k]
     P = np.array(L["pts"])
-    if not L["static"] and L["base_dist"] > 3:
-        touch = L["len"] < 70 and any(np.min(np.linalg.norm(np.array(limbs[j]["pts"]) - P[0], axis=1)) < 5 for j in done if not limbs[j]["static"])
-        if not touch:
-            x, y = int(round(P[0, 0])), int(round(P[0, 1]))
-            bx, by = ix[y, x], iy[y, x]
-            v = np.array([bx, by], float) - P[0]
-            v /= np.linalg.norm(v) + 1e-9
-            root = np.array([bx, by], float) + v * 3          # sink 3 px into the body
-            n = max(2, int(np.linalg.norm(root - P[0]) / STEP))
-            seg = np.linspace(root, P[0], n + 1)[:-1]
-            r0 = L["r"][0]
-            L["pts"] = seg.round(2).tolist() + L["pts"]
-            L["r"] = [round(r0 * 1.1, 3)] * len(seg) + L["r"]
-            L["rgb"] = [L["rgb"][0]] * len(seg) + L["rgb"]
-            L["len"] = round(L["len"] + float(np.linalg.norm(root - P[0])), 1)
-            L["bridged"] = round(float(np.linalg.norm(root - P[0])), 1)
-            L["base_dist"] = 0.0
+    if L["static"]:
+        L["root"] = "static"
+        continue
+    touch, tj, ti = 5.0, None, None
+    for j in done:
+        Q = np.array(limbs[j]["pts"])
+        dd = np.linalg.norm(Q - P[0], axis=1)
+        if dd.min() < touch:
+            touch, tj, ti = dd.min(), j, int(dd.argmin())
+    if L["base_dist"] <= 3 and tj is None:
+        L["root"] = "body"
+        done.append(k)
+        continue
+    if tj is not None and L["len"] < 14:
+        dropped.append(k)                     # nub on another leg
+        continue
+    r0 = L["r"][0]
+    rr = ray_root(P)
+    if rr is not None:
+        n = max(2, int(np.linalg.norm(rr - P[0]) / STEP))
+        seg = np.linspace(rr, P[0], n + 1)[:-1]
+        finish(L, seg, np.full(len(seg), r0 * 1.1), np.tile(L["rgb"][0], (len(seg), 1)), "ray")
+    elif tj is not None:
+        J = limbs[tj]
+        Q, QR, QC = np.array(J["pts"]), np.array(J["r"]), np.array(J["rgb"])
+        if ti >= len(Q) - 4 and not J.get("extended"):
+            # it simply continues that leg past a gap: lengthen that leg instead
+            J["extended"] = True
+            finish(J, np.zeros((0, 2)), np.zeros(0), np.zeros((0, 3)), J["root"])
+            L2 = dict(L)
+            finish(L2, np.array(J["pts"]), np.array(J["r"]), np.array(J["rgb"]), J["root"])
+            for key in ("pts", "r", "rgb", "len"):
+                J[key] = L2[key]
+            dropped.append(k)
+            continue
+        finish(L, Q[:ti + 1], np.maximum(QR[:ti + 1], r0), QC[:ti + 1], "along")
+    else:
+        x, y = inb(P[0])
+        v = np.array([ix[y, x], iy[y, x]], float) - P[0]
+        dn = np.linalg.norm(v)
+        root = P[0] + v / (dn + 1e-9) * (dn + 3)
+        n = max(2, int((dn + 3) / STEP))
+        seg = np.linspace(root, P[0], n + 1)[:-1]
+        finish(L, seg, np.full(len(seg), r0 * 1.1), np.tile(L["rgb"][0], (len(seg), 1)), "nearest")
     done.append(k)
-print("bridged", sum(1 for l in limbs if "bridged" in l), [l["bridged"] for l in limbs if "bridged" in l])
+limbs = [l for k, l in enumerate(limbs) if k not in dropped]
+from collections import Counter
+print("roots", dict(Counter(l["root"] for l in limbs)), "dropped", len(dropped))
 
 json.dump(limbs, open(os.path.join(REF, "limbs.json"), "w"))
 print(f"{len(br)} fragments -> {len(chains)} chains -> {len(limbs)} limbs")

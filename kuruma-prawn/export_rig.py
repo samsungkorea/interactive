@@ -198,77 +198,131 @@ def body_bvh(ob):
 
 
 def build_limbs(nodes):
-    order = sorted(range(len(LIMBS)), key=lambda k: LIMBS[k]["base_dist"])
-    placed = {}   # (k, side) -> list of (px points, node) per segment
+    """Every limb is its own chain: body -> seg0 -> seg1 -> ... -> tip.
+    No limb hangs from another limb. Each one gets its own depth lane so that
+    no two tubes touch anywhere along their length (checked in 3D)."""
+    order = sorted(range(len(LIMBS)), key=lambda k: (LIMBS[k]["static"], LIMBS[k]["pts"][0][0]))
+    lanes = []          # (points (n,3), radii) of placed legs, side +1
+    report = []
     kinds = {}
     for k in order:
         L = LIMBS[k]
         P = np.array(L["pts"], float)
-        R = np.array(L["r"], float) * S
+        R = np.maximum(np.array(L["r"], float) * S, 0.012)
         Lpx = L["len"]
-        nseg = 1 if L["static"] or Lpx < 12 else 2 if Lpx < 30 else 3 if Lpx < 70 else 5
-        cuts = np.linspace(0, len(P) - 1, nseg + 1).round().astype(int)
-        # where does it attach?
-        par_k, par_seg = None, None
-        if L["base_dist"] > 3:
-            best = 5.0
-            for (kk, sd), segs in placed.items():
-                if sd != 1 or LIMBS[kk]["static"]:
-                    continue
-                for si, (pp, _, _y) in enumerate(segs):
-                    d = np.min(np.linalg.norm(pp - P[0], axis=1))
-                    if d < best:
-                        best, par_k, par_seg = d, kk, si
         bx = (P[0, 0] - 300) * S
-        if par_k is not None:
-            kind = kinds[par_k]
-            pp_all = np.vstack([q[0] for q in placed[(par_k, 1)]])
-            pidx = int(np.argmin(np.linalg.norm(pp_all - P[0], axis=1)))
-        elif L["static"]:
+        ci = chain_index(bx)
+        if L["static"]:
             kind = "S"
+        elif ci == 0:
+            kind = "A" if (P[0, 0] < 120 or Lpx > 170) else "W"
         else:
-            ci = chain_index(bx)
-            kind = "A" if (ci == 0 and P[0, 0] < 130 and Lpx > 25) else "W" if ci == 0 else ("P%d" % ci if ci < 7 else "T")
+            kind = "P%d" % ci if ci < 7 else "T"
         kinds[k] = kind
-        for side in (1, -1):
-            y0 = -side * (0.15 + 0.35 * L["depth"])
+        nseg = 1 if L["static"] or Lpx < 12 else 2 if Lpx < 30 else 3 if Lpx < 70 else 4 if Lpx < 120 else 5
+        cuts = np.linspace(0, len(P) - 1, nseg + 1).round().astype(int)
+        t = np.linspace(0, 1, len(P))
+        splay = 0 if kind == "S" else 0.45 * min(1, Lpx / 40) * t ** 1.3
+
+        fb = [False]
+
+        def path(y0, yr=None, dz=0.0):
             Wp = np.array([wpt(x, y) for x, y in P])
-            t = np.linspace(0, 1, len(P))
-            splay = 0 if kind == "S" else 0.45 * min(1, Lpx / 40) * t ** 1.3
-            Wp[:, 1] = y0 - side * splay
-            if par_k is not None:
-                Yp = np.concatenate([q[2] for q in placed[(par_k, side)]])
-                Wp[:, 1] = Yp[pidx] - side * splay
-            segs = []
+            yr = y0 if yr is None else yr
+            e = np.clip(t / 0.25, 0, 1)
+            Wp[:, 1] = -(yr + (y0 - yr) * e * e * (3 - 2 * e) + splay)
+            # Root not on the body at this depth? Continue the leg straight back, staying in
+            # its own lane, until it enters the body (so roots of neighbours stay apart).
+            bv = body_bvh(nodes[CHAIN[ci]])
+            kk = min(4, len(Wp) - 1)
+            dirv = Wp[0] - Wp[kk]
+            dirv[1] = 0
+            dirv /= np.linalg.norm(dirv) + 1e-9
+            loc, nor, _, d = bv.find_nearest(Vector(Wp[0]))
+            if loc is not None and d > 0.01:
+                hit = bv.ray_cast(Vector(Wp[0]), Vector(dirv), 2.5)[0]
+                if hit is None:
+                    up = np.array([0.0, 0.0, 1.0])
+                    hit = bv.ray_cast(Vector(Wp[0]), Vector(up), 2.5)[0]
+                    dirv = up if hit is not None else dirv
+                if hit is not None:
+                    dd = (hit - Vector(Wp[0])).length
+                    inner = np.array(hit) + dirv * 0.05
+                else:
+                    # body too narrow here (head tip): aim at a nearby surface point, shifted
+                    # up/down by dz so that neighbours do not converge on one spot
+                    fb[0] = True
+                    loc = bv.find_nearest(Vector(Wp[0] + np.array([0.0, 0.0, dz])))[0]
+                    dd = (loc - Vector(Wp[0])).length
+                    inner = np.array(loc) + (np.array(loc) - Wp[0]) / dd * 0.05
+                n = max(2, int(np.ceil((dd + 0.05) / 0.05)))
+                return np.linspace(inner, Wp[0], n + 1)[:-1], Wp
+            return np.zeros((0, 3)), Wp
+
+        def whole(y0, yr=None, dz=0.0):
+            stub, Wp = path(y0, yr, dz)
+            return np.vstack([stub, Wp]), np.concatenate([np.full(len(stub), R[0]), R])
+
+        if L["static"]:
+            y0, clear = 0.15 + 0.35 * L["depth"], None
+        else:
+            best = (-1e9, 0.15, 0.15, 0.0)
+            found = False
+            for y0 in np.arange(0.15, 1.4, 0.02):
+                for yr in np.arange(0.15, min(y0, 0.75) + 1e-9, 0.04):
+                    for dz in (0.0, 0.14, -0.14, 0.28, -0.28, 0.42, -0.42, 0.56, -0.56):
+                        fb[0] = False
+                        Wp, Rw = whole(y0, yr, dz)
+                        c = 1e9
+                        for Q, QR in lanes:
+                            d = np.linalg.norm(Wp[:, None, :] - Q[None, :, :], axis=2) - (Rw[:, None] + QR[None, :])
+                            c = min(c, d.min())
+                            if c < best[0]:
+                                break
+                        if c > best[0]:
+                            best = (c, y0, yr, dz)
+                        found = c >= 0.03
+                        if found or not fb[0]:
+                            break
+                    if found:
+                        break
+                if found:
+                    break
+            clear, y0, yr, dz = best
+            lanes.append(whole(y0, yr, dz))
+            report.append({"leg": k, "kind": kind, "len_px": Lpx, "root": L["root"], "segments": nseg,
+                           "lane_cm": round(float(y0), 2),
+                           "clearance_px": None if clear > 1e8 else round(float(clear / S), 2)})
+        stub, Wp1 = path(y0, None, 0.0) if L["static"] else path(y0, yr, dz)
+        for side in (1, -1):
+            Wp, st = Wp1.copy(), stub.copy()
+            if side < 0:
+                Wp[:, 1] *= -1
+                st[:, 1] *= -1
+            prev = None
             for si in range(nseg):
-                a, b_ = cuts[si], cuts[si + 1]
-                if b_ - a < 1:
-                    b_ = a + 1
+                a, b_ = cuts[si], max(cuts[si + 1], cuts[si] + 1)
                 pts, rr = Wp[a:b_ + 1], R[a:b_ + 1]
                 if len(pts) < 2:
                     continue
-                if par_k is not None:
-                    parent = placed[(par_k, side)][par_seg][1] if si == 0 else segs[-1][1]
-                elif si == 0:
-                    parent = nodes[CHAIN[chain_index(bx)]]
-                else:
-                    parent = segs[-1][1]
-                ycol = pts[:, 1].copy()
-                if par_k is None and si == 0:
-                    # root outside the body surface? grow a stub from just inside it
-                    loc, nor, _, d = body_bvh(parent).find_nearest(Vector(pts[0]))
-                    if loc is not None and (Vector(pts[0]) - loc).dot(nor) > 0 and d > 0.01:
-                        inner = np.array(loc - nor * 0.05)
-                        n = max(2, int(np.ceil((d + 0.05) / 0.05)))
-                        stub = np.linspace(inner, pts[0], n + 1)[:-1]
-                        pts = np.vstack([stub, pts])
-                        rr = np.concatenate([np.full(len(stub), rr[0]), rr])
-                piv = Vector(pts[0])
-                bmh = tube_bm(pts, np.maximum(rr, 0.012))
-                ob = make(f"L_{kind}_{k}_{side}_{si}", [bmh], piv, parent, 1.0)
-                segs.append((P[a:b_ + 1], ob, ycol))
-            placed[(k, side)] = segs
+                parent = prev if prev is not None else nodes[CHAIN[ci]]
+                if prev is None and len(st):
+                    pts = np.vstack([st, pts])
+                    rr = np.concatenate([np.full(len(st), rr[0]), rr])
+                prev = make(f"L_{kind}_{k}_{side}_{si}", [tube_bm(pts, rr)], Vector(pts[0]), parent, 1.0)
+    ids = [r["leg"] for r in report]
+    for a in range(len(lanes)):
+        for b in range(a + 1, len(lanes)):
+            (Q1, R1), (Q2, R2) = lanes[a], lanes[b]
+            d = np.linalg.norm(Q1[:, None, :] - Q2[None, :, :], axis=2) - (R1[:, None] + R2[None, :])
+            if d.min() < 0.03:
+                i1, i2 = np.unravel_index(d.argmin(), d.shape)
+                print("PAIR", ids[a], ids[b], round(float(d.min() / S), 2), "px at", i1, len(Q1), i2, len(Q2), Q1[i1].round(2), Q2[i2].round(2))
+    json.dump(report, open(os.path.join(HERE, "reference", "leg_report.json"), "w"), indent=1)
+    bad = [r for r in report if r["clearance_px"] is not None and r["clearance_px"] < 0]
     print("limbs", len(LIMBS), "kinds", {v: list(kinds.values()).count(v) for v in set(kinds.values())})
+    print("legs", len(report), "touching another leg:", len(bad), [(r["leg"], r["clearance_px"]) for r in bad],
+          "max lane", max(r["lane_cm"] for r in report))
 
 
 nodes = {}
