@@ -40,6 +40,21 @@ const key=new THREE.DirectionalLight(0xfff4e6,2.2);key.position.set(-38,80,-30);
 key.shadow.mapSize.set(3072,3072);const sc=key.shadow.camera;sc.left=sc.bottom=-44;sc.right=sc.top=44;sc.near=20;sc.far=160;sc.updateProjectionMatrix();
 key.shadow.bias=-.0005;key.shadow.normalBias=.04;key.shadow.radius=4;scene.add(key);
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.ShadowMaterial({opacity:.32}));floor.rotation.x=-Math.PI/2;floor.position.y=-.75;floor.receiveShadow=true;scene.add(floor);
+{ // damp marks on the floor: water that ran off the basket, darker at the drying edge
+  const n=1024,c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d');let sd=4711;const wr=()=>(sd=(sd*16807)%2147483647)/2147483647;
+  g.filter='blur(9px)';g.fillStyle='#fff';const SC=n/170,dot=(x,z,r)=>{g.beginPath();g.arc(n/2+x*SC,n/2+z*SC,r*SC,0,7);g.fill()};
+  for(let i=0;i<90;i++){const a=wr()*6.283,d=29+8*wr()*wr();dot(Math.cos(a)*d,Math.sin(a)*d,1.2+3.6*wr())}        // seeping out from under the rim
+  for(let k=0;k<9;k++){const a=wr()*6.283,d=38+30*wr(),dir=wr()*6.283;let x=Math.cos(a)*d,z=Math.sin(a)*d,m=5+Math.floor(wr()*9); // puddles further out, drawn out a little
+    for(let i=0;i<m;i++){dot(x,z,.8+2.6*wr());x+=Math.cos(dir+wr()-.5)*2.2;z+=Math.sin(dir+wr()-.5)*2.2}}
+  g.filter='blur(2px)';for(let i=0;i<170;i++){const a=wr()*6.283,d=33+45*wr();dot(Math.cos(a)*d,Math.sin(a)*d,.2+.7*wr()*wr())}   // splashes
+  const G=48,gr=new Float32Array((G+1)*(G+1)).map(()=>wr()),G2=160,gr2=new Float32Array((G2+1)*(G2+1)).map(()=>wr());
+  const vn=(t,N,u,w)=>{u*=N;w*=N;const i=Math.floor(u),j=Math.floor(w),a=u-i,b=w-j,k=j*(N+1)+i;return (t[k]*(1-a)+t[k+1]*a)*(1-b)+(t[k+N+1]*(1-a)+t[k+N+2]*a)*b};
+  const im=g.getImageData(0,0,n,n),p=im.data,ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};
+  for(let y=0,i=0;y<n;y++)for(let x=0;x<n;x++,i+=4){const u=x/n,w=y/n,nz=vn(gr,G,u,w),nz2=vn(gr2,G2,u,w),f=p[i+3]/255+(nz-.5)*.3+(nz2-.5)*.14;
+    const inside=ss(.44,.5,f),rim=inside*(1-ss(.5,.6,f));p[i]=58;p[i+1]=62;p[i+2]=72;p[i+3]=255*(inside*(.045+.05*nz)+rim*.05)}
+  g.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.anisotropy=4;
+  const wetm=new THREE.Mesh(new THREE.PlaneGeometry(170,170),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,toneMapped:false}));
+  wetm.rotation.x=-Math.PI/2;wetm.position.y=-.76;wetm.renderOrder=-1;scene.add(wetm)}
 let dirty=true;
 const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;
   cam.position.set(0,20+35/Math.tan(cam.fov*Math.PI/360)/Math.min(1,cam.aspect),0);cam.lookAt(0,0,0);cam.updateProjectionMatrix();dirty=true};
@@ -62,7 +77,7 @@ const D=Math.PI/180,FLEX=[8,16,24,28,30,28,26].map(x=>x*D),CHAIN=['Body','Seg1',
 let rig=null,rnd=Math.random;
 Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),fetch('scene.json').then(x=>x.json()).then(j=>(step(),j))]).then(([pg,bg,S])=>{
   scene.add(bg.scene);
-  bg.scene.traverse(o=>{if(o.material){const m=new THREE.MeshPhysicalMaterial({color:o.material.color,roughness:.3,clearcoat:.7,clearcoatRoughness:.15,envMapIntensity:.4});
+  bg.scene.traverse(o=>{if(o.material){const m=new THREE.MeshPhysicalMaterial({color:new THREE.Color(.12,.004,.02),roughness:.3,clearcoat:.7,clearcoatRoughness:.15,envMapIntensity:.4});
     o.material=m;o.castShadow=o.receiveShadow=true}});
   drops(bg.scene);
   const src={},wet={};pg.scene.traverse(o=>{if(o.isMesh)src[o.name]=o});
