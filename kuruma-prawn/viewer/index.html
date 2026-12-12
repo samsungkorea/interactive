@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>보리새우 3D 모델</title>
-<meta name="claude:search" content="Blender로 만든 보리새우 3D 모델을 브라우저에서 돌려 보는 뷰어. 배마디가 관절마다 나뉘어 있어 버튼이나 새우를 누르면 꼬리를 말아 파닥이고, 마디마다 굽는 다리가 걷듯이 움직이며 헤엄다리와 더듬이도 계속 움직인다. 드래그로 회전, 휠로 확대하는 단순한 3D 모델 뷰어.">
+<meta name="claude:search" content="Blender로 만든 보리새우 3D 모델을 브라우저에서 돌려 보는 뷰어. 배마디가 관절마다 나뉘어 있어 버튼이나 새우를 누르면 꼬리를 말아 파닥이고, 걷는 다리 5쌍, 헤엄다리 5쌍, 더듬이가 실제 구조대로 따로 움직인다. 드래그로 회전, 휠로 확대하는 단순한 3D 모델 뷰어.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f2f0,#151312);--ink:light-dark(#1b1614,#efe9e4);--mute:light-dark(#71665f,#a39890)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -49,7 +49,7 @@ const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.asp
 const ro=new ResizeObserver(fit);ro.observe(box);
 const reset=()=>{if(!home)return;cam.position.copy(home.pos);ctl.target.copy(home.tgt);ctl.update()};
 document.getElementById('reset').addEventListener('click',reset);
-new THREE.GLTFLoader().load('/_blob/57758716c41c93f2f49e50677a44c74c',g=>{
+new THREE.GLTFLoader().load('/_blob/6348d6cf4b42d4e190e09c53e240a714',g=>{
   const m=g.scene;scene.add(m);model=m;rig(m);
   m.traverse(o=>{if(o.material&&o.material.map){o.material.map.anisotropy=8;o.material.side=THREE.DoubleSide}});
   const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
@@ -98,11 +98,18 @@ const tick=now=>{
     }
     for(const j of joints)j.o.rotation.z=-j.s.a;
     const tk=tuck.a;
-    for(const l of limbs){const n=l.segs.length;
+    for(const l of limbs){
       l.segs.forEach((o,j)=>{let a=0;
-        if(l.kind==='W'){const f=T*7.5+l.ph;a=j===0?14*D*Math.sin(f):j===1?(9*Math.cos(f)-4)*D:7*D*Math.sin(f-.9*j);a=a*(1-tk)+(j===0?-28:-12)*D*tk}
-        else if(l.kind==='A'){a=(2.5+j*1.6)*D*Math.sin(T*1.7-j*.8+l.k)+(j?5*D*tk:0)}
-        else{const f=T*15+(+l.kind.slice(1)||7)*1.1;a=(j===0?22:12)*D*Math.sin(f-.9*j);a=a*(1-tk)+(j===0?40:10)*D*tk}
+        if(l.kind==='W'){const f=T*7.5+l.ph; // coxa swings the leg, the merus-carpus knee flexes, the claw pinches
+          a=[12*Math.sin(f),2*Math.sin(f),2*Math.cos(f),3*Math.cos(f),9*Math.cos(f)-3,5*Math.sin(f-.8),6*Math.sin(2*f)][j]*D||0;
+          a=a*(1-tk)+[-26,0,0,-6,-14,-8,0][j]*D*tk}
+        else if(l.kind==='M'){a=[3,0,0,2,3,3,2][j]*D*Math.sin(T*2.3+l.ph-j*.4)}
+        else if(l.kind==='A'){
+          if(l.k===2)a=j===0?D*Math.sin(T*1.1+l.ph):j===1?1.5*D*Math.sin(T*.9+l.ph):(1.6+(j-2)*1.3)*D*Math.sin(T*1.7-(j-2)*.8+l.ph)+(j>2?4*D*tk:0);
+          else a=(j===0?2:5)*D*Math.sin(T*2.1+l.ph+j)}
+        else{const n=+l.kind.slice(1),f=T*15-n*1.1; // swimmerets beat in a wave from the back pair forward
+          if(n<=2){a=(j===0?22:10)*D*Math.sin(f-.9*j);a=a*(1-tk)+(j===0?38:8)*D*tk}
+          else{a=-(j===0?34:9)*D*(.5-.5*Math.cos(f-.9*j))*(1-tk)}}
         o.rotation.z=a})}
     root.position.set(rest.x+rootS.x.a,rest.y,rest.z);root.rotation.z=-rootS.p.a*.12;
     if(autoBox.checked&&!reduce){nextAuto-=dt;if(nextAuto<0){flip();nextAuto=3+Math.random()*4}}

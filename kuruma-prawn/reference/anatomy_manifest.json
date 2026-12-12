@@ -1,0 +1,1138 @@
+[
+ {
+  "node": "L_A_1_1_0",
+  "appendage": "antennule",
+  "part": "peduncle",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.112
+ },
+ {
+  "node": "L_A_1_1_1",
+  "appendage": "antennule",
+  "part": "flagellum (outer)",
+  "side": 1,
+  "parent": "L_A_1_1_0",
+  "r_cm": 0.028
+ },
+ {
+  "node": "L_A_1_1_2",
+  "appendage": "antennule",
+  "part": "flagellum (inner)",
+  "side": 1,
+  "parent": "L_A_1_1_0",
+  "r_cm": 0.028
+ },
+ {
+  "node": "L_S_4_1_0",
+  "appendage": "maxilliped 1",
+  "part": "endopod",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.052
+ },
+ {
+  "node": "L_S_5_1_0",
+  "appendage": "maxilliped 2",
+  "part": "endopod",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.056
+ },
+ {
+  "node": "L_M_6_1_0",
+  "appendage": "maxilliped 3",
+  "part": "coxa",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.115
+ },
+ {
+  "node": "L_M_6_1_1",
+  "appendage": "maxilliped 3",
+  "part": "basis",
+  "side": 1,
+  "parent": "L_M_6_1_0",
+  "r_cm": 0.115
+ },
+ {
+  "node": "L_M_6_1_2",
+  "appendage": "maxilliped 3",
+  "part": "ischium",
+  "side": 1,
+  "parent": "L_M_6_1_1",
+  "r_cm": 0.126
+ },
+ {
+  "node": "L_M_6_1_3",
+  "appendage": "maxilliped 3",
+  "part": "merus",
+  "side": 1,
+  "parent": "L_M_6_1_2",
+  "r_cm": 0.13
+ },
+ {
+  "node": "L_M_6_1_4",
+  "appendage": "maxilliped 3",
+  "part": "carpus",
+  "side": 1,
+  "parent": "L_M_6_1_3",
+  "r_cm": 0.09
+ },
+ {
+  "node": "L_M_6_1_5",
+  "appendage": "maxilliped 3",
+  "part": "propodus",
+  "side": 1,
+  "parent": "L_M_6_1_4",
+  "r_cm": 0.076
+ },
+ {
+  "node": "L_M_6_1_6",
+  "appendage": "maxilliped 3",
+  "part": "dactylus",
+  "side": 1,
+  "parent": "L_M_6_1_5",
+  "r_cm": 0.054
+ },
+ {
+  "node": "L_W_11_1_0",
+  "appendage": "pereiopod 1",
+  "part": "coxa",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_11_1_1",
+  "appendage": "pereiopod 1",
+  "part": "basis",
+  "side": 1,
+  "parent": "L_W_11_1_0",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_11_1_2",
+  "appendage": "pereiopod 1",
+  "part": "ischium",
+  "side": 1,
+  "parent": "L_W_11_1_1",
+  "r_cm": 0.14
+ },
+ {
+  "node": "L_W_11_1_3",
+  "appendage": "pereiopod 1",
+  "part": "merus",
+  "side": 1,
+  "parent": "L_W_11_1_2",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_W_11_1_4",
+  "appendage": "pereiopod 1",
+  "part": "carpus",
+  "side": 1,
+  "parent": "L_W_11_1_3",
+  "r_cm": 0.1
+ },
+ {
+  "node": "L_W_11_1_5",
+  "appendage": "pereiopod 1",
+  "part": "propodus",
+  "side": 1,
+  "parent": "L_W_11_1_4",
+  "r_cm": 0.084
+ },
+ {
+  "node": "L_W_11_1_6",
+  "appendage": "pereiopod 1",
+  "part": "dactylus",
+  "side": 1,
+  "parent": "L_W_11_1_5",
+  "r_cm": 0.076
+ },
+ {
+  "node": "L_W_12_1_0",
+  "appendage": "pereiopod 2",
+  "part": "coxa",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_12_1_1",
+  "appendage": "pereiopod 2",
+  "part": "basis",
+  "side": 1,
+  "parent": "L_W_12_1_0",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_12_1_2",
+  "appendage": "pereiopod 2",
+  "part": "ischium",
+  "side": 1,
+  "parent": "L_W_12_1_1",
+  "r_cm": 0.14
+ },
+ {
+  "node": "L_W_12_1_3",
+  "appendage": "pereiopod 2",
+  "part": "merus",
+  "side": 1,
+  "parent": "L_W_12_1_2",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_W_12_1_4",
+  "appendage": "pereiopod 2",
+  "part": "carpus",
+  "side": 1,
+  "parent": "L_W_12_1_3",
+  "r_cm": 0.1
+ },
+ {
+  "node": "L_W_12_1_5",
+  "appendage": "pereiopod 2",
+  "part": "propodus",
+  "side": 1,
+  "parent": "L_W_12_1_4",
+  "r_cm": 0.084
+ },
+ {
+  "node": "L_W_12_1_6",
+  "appendage": "pereiopod 2",
+  "part": "dactylus",
+  "side": 1,
+  "parent": "L_W_12_1_5",
+  "r_cm": 0.076
+ },
+ {
+  "node": "L_W_13_1_0",
+  "appendage": "pereiopod 3",
+  "part": "coxa",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_13_1_1",
+  "appendage": "pereiopod 3",
+  "part": "basis",
+  "side": 1,
+  "parent": "L_W_13_1_0",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_13_1_2",
+  "appendage": "pereiopod 3",
+  "part": "ischium",
+  "side": 1,
+  "parent": "L_W_13_1_1",
+  "r_cm": 0.14
+ },
+ {
+  "node": "L_W_13_1_3",
+  "appendage": "pereiopod 3",
+  "part": "merus",
+  "side": 1,
+  "parent": "L_W_13_1_2",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_W_13_1_4",
+  "appendage": "pereiopod 3",
+  "part": "carpus",
+  "side": 1,
+  "parent": "L_W_13_1_3",
+  "r_cm": 0.1
+ },
+ {
+  "node": "L_W_13_1_5",
+  "appendage": "pereiopod 3",
+  "part": "propodus",
+  "side": 1,
+  "parent": "L_W_13_1_4",
+  "r_cm": 0.084
+ },
+ {
+  "node": "L_W_13_1_6",
+  "appendage": "pereiopod 3",
+  "part": "dactylus",
+  "side": 1,
+  "parent": "L_W_13_1_5",
+  "r_cm": 0.076
+ },
+ {
+  "node": "L_W_14_1_0",
+  "appendage": "pereiopod 4",
+  "part": "coxa",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.102
+ },
+ {
+  "node": "L_W_14_1_1",
+  "appendage": "pereiopod 4",
+  "part": "basis",
+  "side": 1,
+  "parent": "L_W_14_1_0",
+  "r_cm": 0.102
+ },
+ {
+  "node": "L_W_14_1_2",
+  "appendage": "pereiopod 4",
+  "part": "ischium",
+  "side": 1,
+  "parent": "L_W_14_1_1",
+  "r_cm": 0.112
+ },
+ {
+  "node": "L_W_14_1_3",
+  "appendage": "pereiopod 4",
+  "part": "merus",
+  "side": 1,
+  "parent": "L_W_14_1_2",
+  "r_cm": 0.115
+ },
+ {
+  "node": "L_W_14_1_4",
+  "appendage": "pereiopod 4",
+  "part": "carpus",
+  "side": 1,
+  "parent": "L_W_14_1_3",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_W_14_1_5",
+  "appendage": "pereiopod 4",
+  "part": "propodus",
+  "side": 1,
+  "parent": "L_W_14_1_4",
+  "r_cm": 0.067
+ },
+ {
+  "node": "L_W_14_1_6",
+  "appendage": "pereiopod 4",
+  "part": "dactylus",
+  "side": 1,
+  "parent": "L_W_14_1_5",
+  "r_cm": 0.048
+ },
+ {
+  "node": "L_W_15_1_0",
+  "appendage": "pereiopod 5",
+  "part": "coxa",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.102
+ },
+ {
+  "node": "L_W_15_1_1",
+  "appendage": "pereiopod 5",
+  "part": "basis",
+  "side": 1,
+  "parent": "L_W_15_1_0",
+  "r_cm": 0.102
+ },
+ {
+  "node": "L_W_15_1_2",
+  "appendage": "pereiopod 5",
+  "part": "ischium",
+  "side": 1,
+  "parent": "L_W_15_1_1",
+  "r_cm": 0.112
+ },
+ {
+  "node": "L_W_15_1_3",
+  "appendage": "pereiopod 5",
+  "part": "merus",
+  "side": 1,
+  "parent": "L_W_15_1_2",
+  "r_cm": 0.115
+ },
+ {
+  "node": "L_W_15_1_4",
+  "appendage": "pereiopod 5",
+  "part": "carpus",
+  "side": 1,
+  "parent": "L_W_15_1_3",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_W_15_1_5",
+  "appendage": "pereiopod 5",
+  "part": "propodus",
+  "side": 1,
+  "parent": "L_W_15_1_4",
+  "r_cm": 0.067
+ },
+ {
+  "node": "L_W_15_1_6",
+  "appendage": "pereiopod 5",
+  "part": "dactylus",
+  "side": 1,
+  "parent": "L_W_15_1_5",
+  "r_cm": 0.048
+ },
+ {
+  "node": "L_P1_21_1_0",
+  "appendage": "pleopod 1",
+  "part": "protopod",
+  "side": 1,
+  "parent": "Seg1",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P1_21_1_1",
+  "appendage": "pleopod 1",
+  "part": "exopod",
+  "side": 1,
+  "parent": "L_P1_21_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P1_21_1_2",
+  "appendage": "pleopod 1",
+  "part": "endopod",
+  "side": 1,
+  "parent": "L_P1_21_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P2_22_1_0",
+  "appendage": "pleopod 2",
+  "part": "protopod",
+  "side": 1,
+  "parent": "Seg2",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P2_22_1_1",
+  "appendage": "pleopod 2",
+  "part": "exopod",
+  "side": 1,
+  "parent": "L_P2_22_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P2_22_1_2",
+  "appendage": "pleopod 2",
+  "part": "endopod",
+  "side": 1,
+  "parent": "L_P2_22_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P3_23_1_0",
+  "appendage": "pleopod 3",
+  "part": "protopod",
+  "side": 1,
+  "parent": "Seg3",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P3_23_1_1",
+  "appendage": "pleopod 3",
+  "part": "exopod",
+  "side": 1,
+  "parent": "L_P3_23_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P3_23_1_2",
+  "appendage": "pleopod 3",
+  "part": "endopod",
+  "side": 1,
+  "parent": "L_P3_23_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P4_24_1_0",
+  "appendage": "pleopod 4",
+  "part": "protopod",
+  "side": 1,
+  "parent": "Seg4",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P4_24_1_1",
+  "appendage": "pleopod 4",
+  "part": "exopod",
+  "side": 1,
+  "parent": "L_P4_24_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P4_24_1_2",
+  "appendage": "pleopod 4",
+  "part": "endopod",
+  "side": 1,
+  "parent": "L_P4_24_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P5_25_1_0",
+  "appendage": "pleopod 5",
+  "part": "protopod",
+  "side": 1,
+  "parent": "Seg5",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P5_25_1_1",
+  "appendage": "pleopod 5",
+  "part": "exopod",
+  "side": 1,
+  "parent": "L_P5_25_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P5_25_1_2",
+  "appendage": "pleopod 5",
+  "part": "endopod",
+  "side": 1,
+  "parent": "L_P5_25_1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_A_2_1_0",
+  "appendage": "antenna",
+  "part": "peduncle",
+  "side": 1,
+  "parent": "Body",
+  "r_cm": 0.12
+ },
+ {
+  "node": "L_A_2_1_1",
+  "appendage": "antenna",
+  "part": "scaphocerite",
+  "side": 1,
+  "parent": "L_A_2_1_0",
+  "r_cm": 0.12
+ },
+ {
+  "node": "L_A_2_1_2",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": 1,
+  "parent": "L_A_2_1_0",
+  "r_cm": 0.04
+ },
+ {
+  "node": "L_A_2_1_3",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": 1,
+  "parent": "L_A_2_1_2",
+  "r_cm": 0.036
+ },
+ {
+  "node": "L_A_2_1_4",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": 1,
+  "parent": "L_A_2_1_3",
+  "r_cm": 0.033
+ },
+ {
+  "node": "L_A_2_1_5",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": 1,
+  "parent": "L_A_2_1_4",
+  "r_cm": 0.029
+ },
+ {
+  "node": "L_A_2_1_6",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": 1,
+  "parent": "L_A_2_1_5",
+  "r_cm": 0.025
+ },
+ {
+  "node": "L_A_2_1_7",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": 1,
+  "parent": "L_A_2_1_6",
+  "r_cm": 0.021
+ },
+ {
+  "node": "L_A_2_1_8",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": 1,
+  "parent": "L_A_2_1_7",
+  "r_cm": 0.018
+ },
+ {
+  "node": "L_A_1_-1_0",
+  "appendage": "antennule",
+  "part": "peduncle",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.112
+ },
+ {
+  "node": "L_A_1_-1_1",
+  "appendage": "antennule",
+  "part": "flagellum (outer)",
+  "side": -1,
+  "parent": "L_A_1_-1_0",
+  "r_cm": 0.028
+ },
+ {
+  "node": "L_A_1_-1_2",
+  "appendage": "antennule",
+  "part": "flagellum (inner)",
+  "side": -1,
+  "parent": "L_A_1_-1_0",
+  "r_cm": 0.028
+ },
+ {
+  "node": "L_S_4_-1_0",
+  "appendage": "maxilliped 1",
+  "part": "endopod",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.052
+ },
+ {
+  "node": "L_S_5_-1_0",
+  "appendage": "maxilliped 2",
+  "part": "endopod",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.056
+ },
+ {
+  "node": "L_M_6_-1_0",
+  "appendage": "maxilliped 3",
+  "part": "coxa",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.115
+ },
+ {
+  "node": "L_M_6_-1_1",
+  "appendage": "maxilliped 3",
+  "part": "basis",
+  "side": -1,
+  "parent": "L_M_6_-1_0",
+  "r_cm": 0.115
+ },
+ {
+  "node": "L_M_6_-1_2",
+  "appendage": "maxilliped 3",
+  "part": "ischium",
+  "side": -1,
+  "parent": "L_M_6_-1_1",
+  "r_cm": 0.126
+ },
+ {
+  "node": "L_M_6_-1_3",
+  "appendage": "maxilliped 3",
+  "part": "merus",
+  "side": -1,
+  "parent": "L_M_6_-1_2",
+  "r_cm": 0.13
+ },
+ {
+  "node": "L_M_6_-1_4",
+  "appendage": "maxilliped 3",
+  "part": "carpus",
+  "side": -1,
+  "parent": "L_M_6_-1_3",
+  "r_cm": 0.09
+ },
+ {
+  "node": "L_M_6_-1_5",
+  "appendage": "maxilliped 3",
+  "part": "propodus",
+  "side": -1,
+  "parent": "L_M_6_-1_4",
+  "r_cm": 0.076
+ },
+ {
+  "node": "L_M_6_-1_6",
+  "appendage": "maxilliped 3",
+  "part": "dactylus",
+  "side": -1,
+  "parent": "L_M_6_-1_5",
+  "r_cm": 0.054
+ },
+ {
+  "node": "L_W_11_-1_0",
+  "appendage": "pereiopod 1",
+  "part": "coxa",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_11_-1_1",
+  "appendage": "pereiopod 1",
+  "part": "basis",
+  "side": -1,
+  "parent": "L_W_11_-1_0",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_11_-1_2",
+  "appendage": "pereiopod 1",
+  "part": "ischium",
+  "side": -1,
+  "parent": "L_W_11_-1_1",
+  "r_cm": 0.14
+ },
+ {
+  "node": "L_W_11_-1_3",
+  "appendage": "pereiopod 1",
+  "part": "merus",
+  "side": -1,
+  "parent": "L_W_11_-1_2",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_W_11_-1_4",
+  "appendage": "pereiopod 1",
+  "part": "carpus",
+  "side": -1,
+  "parent": "L_W_11_-1_3",
+  "r_cm": 0.1
+ },
+ {
+  "node": "L_W_11_-1_5",
+  "appendage": "pereiopod 1",
+  "part": "propodus",
+  "side": -1,
+  "parent": "L_W_11_-1_4",
+  "r_cm": 0.084
+ },
+ {
+  "node": "L_W_11_-1_6",
+  "appendage": "pereiopod 1",
+  "part": "dactylus",
+  "side": -1,
+  "parent": "L_W_11_-1_5",
+  "r_cm": 0.076
+ },
+ {
+  "node": "L_W_12_-1_0",
+  "appendage": "pereiopod 2",
+  "part": "coxa",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_12_-1_1",
+  "appendage": "pereiopod 2",
+  "part": "basis",
+  "side": -1,
+  "parent": "L_W_12_-1_0",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_12_-1_2",
+  "appendage": "pereiopod 2",
+  "part": "ischium",
+  "side": -1,
+  "parent": "L_W_12_-1_1",
+  "r_cm": 0.14
+ },
+ {
+  "node": "L_W_12_-1_3",
+  "appendage": "pereiopod 2",
+  "part": "merus",
+  "side": -1,
+  "parent": "L_W_12_-1_2",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_W_12_-1_4",
+  "appendage": "pereiopod 2",
+  "part": "carpus",
+  "side": -1,
+  "parent": "L_W_12_-1_3",
+  "r_cm": 0.1
+ },
+ {
+  "node": "L_W_12_-1_5",
+  "appendage": "pereiopod 2",
+  "part": "propodus",
+  "side": -1,
+  "parent": "L_W_12_-1_4",
+  "r_cm": 0.084
+ },
+ {
+  "node": "L_W_12_-1_6",
+  "appendage": "pereiopod 2",
+  "part": "dactylus",
+  "side": -1,
+  "parent": "L_W_12_-1_5",
+  "r_cm": 0.076
+ },
+ {
+  "node": "L_W_13_-1_0",
+  "appendage": "pereiopod 3",
+  "part": "coxa",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_13_-1_1",
+  "appendage": "pereiopod 3",
+  "part": "basis",
+  "side": -1,
+  "parent": "L_W_13_-1_0",
+  "r_cm": 0.128
+ },
+ {
+  "node": "L_W_13_-1_2",
+  "appendage": "pereiopod 3",
+  "part": "ischium",
+  "side": -1,
+  "parent": "L_W_13_-1_1",
+  "r_cm": 0.14
+ },
+ {
+  "node": "L_W_13_-1_3",
+  "appendage": "pereiopod 3",
+  "part": "merus",
+  "side": -1,
+  "parent": "L_W_13_-1_2",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_W_13_-1_4",
+  "appendage": "pereiopod 3",
+  "part": "carpus",
+  "side": -1,
+  "parent": "L_W_13_-1_3",
+  "r_cm": 0.1
+ },
+ {
+  "node": "L_W_13_-1_5",
+  "appendage": "pereiopod 3",
+  "part": "propodus",
+  "side": -1,
+  "parent": "L_W_13_-1_4",
+  "r_cm": 0.084
+ },
+ {
+  "node": "L_W_13_-1_6",
+  "appendage": "pereiopod 3",
+  "part": "dactylus",
+  "side": -1,
+  "parent": "L_W_13_-1_5",
+  "r_cm": 0.076
+ },
+ {
+  "node": "L_W_14_-1_0",
+  "appendage": "pereiopod 4",
+  "part": "coxa",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.102
+ },
+ {
+  "node": "L_W_14_-1_1",
+  "appendage": "pereiopod 4",
+  "part": "basis",
+  "side": -1,
+  "parent": "L_W_14_-1_0",
+  "r_cm": 0.102
+ },
+ {
+  "node": "L_W_14_-1_2",
+  "appendage": "pereiopod 4",
+  "part": "ischium",
+  "side": -1,
+  "parent": "L_W_14_-1_1",
+  "r_cm": 0.112
+ },
+ {
+  "node": "L_W_14_-1_3",
+  "appendage": "pereiopod 4",
+  "part": "merus",
+  "side": -1,
+  "parent": "L_W_14_-1_2",
+  "r_cm": 0.115
+ },
+ {
+  "node": "L_W_14_-1_4",
+  "appendage": "pereiopod 4",
+  "part": "carpus",
+  "side": -1,
+  "parent": "L_W_14_-1_3",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_W_14_-1_5",
+  "appendage": "pereiopod 4",
+  "part": "propodus",
+  "side": -1,
+  "parent": "L_W_14_-1_4",
+  "r_cm": 0.067
+ },
+ {
+  "node": "L_W_14_-1_6",
+  "appendage": "pereiopod 4",
+  "part": "dactylus",
+  "side": -1,
+  "parent": "L_W_14_-1_5",
+  "r_cm": 0.048
+ },
+ {
+  "node": "L_W_15_-1_0",
+  "appendage": "pereiopod 5",
+  "part": "coxa",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.102
+ },
+ {
+  "node": "L_W_15_-1_1",
+  "appendage": "pereiopod 5",
+  "part": "basis",
+  "side": -1,
+  "parent": "L_W_15_-1_0",
+  "r_cm": 0.102
+ },
+ {
+  "node": "L_W_15_-1_2",
+  "appendage": "pereiopod 5",
+  "part": "ischium",
+  "side": -1,
+  "parent": "L_W_15_-1_1",
+  "r_cm": 0.112
+ },
+ {
+  "node": "L_W_15_-1_3",
+  "appendage": "pereiopod 5",
+  "part": "merus",
+  "side": -1,
+  "parent": "L_W_15_-1_2",
+  "r_cm": 0.115
+ },
+ {
+  "node": "L_W_15_-1_4",
+  "appendage": "pereiopod 5",
+  "part": "carpus",
+  "side": -1,
+  "parent": "L_W_15_-1_3",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_W_15_-1_5",
+  "appendage": "pereiopod 5",
+  "part": "propodus",
+  "side": -1,
+  "parent": "L_W_15_-1_4",
+  "r_cm": 0.067
+ },
+ {
+  "node": "L_W_15_-1_6",
+  "appendage": "pereiopod 5",
+  "part": "dactylus",
+  "side": -1,
+  "parent": "L_W_15_-1_5",
+  "r_cm": 0.048
+ },
+ {
+  "node": "L_P1_21_-1_0",
+  "appendage": "pleopod 1",
+  "part": "protopod",
+  "side": -1,
+  "parent": "Seg1",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P1_21_-1_1",
+  "appendage": "pleopod 1",
+  "part": "exopod",
+  "side": -1,
+  "parent": "L_P1_21_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P1_21_-1_2",
+  "appendage": "pleopod 1",
+  "part": "endopod",
+  "side": -1,
+  "parent": "L_P1_21_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P2_22_-1_0",
+  "appendage": "pleopod 2",
+  "part": "protopod",
+  "side": -1,
+  "parent": "Seg2",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P2_22_-1_1",
+  "appendage": "pleopod 2",
+  "part": "exopod",
+  "side": -1,
+  "parent": "L_P2_22_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P2_22_-1_2",
+  "appendage": "pleopod 2",
+  "part": "endopod",
+  "side": -1,
+  "parent": "L_P2_22_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P3_23_-1_0",
+  "appendage": "pleopod 3",
+  "part": "protopod",
+  "side": -1,
+  "parent": "Seg3",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P3_23_-1_1",
+  "appendage": "pleopod 3",
+  "part": "exopod",
+  "side": -1,
+  "parent": "L_P3_23_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P3_23_-1_2",
+  "appendage": "pleopod 3",
+  "part": "endopod",
+  "side": -1,
+  "parent": "L_P3_23_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P4_24_-1_0",
+  "appendage": "pleopod 4",
+  "part": "protopod",
+  "side": -1,
+  "parent": "Seg4",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P4_24_-1_1",
+  "appendage": "pleopod 4",
+  "part": "exopod",
+  "side": -1,
+  "parent": "L_P4_24_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P4_24_-1_2",
+  "appendage": "pleopod 4",
+  "part": "endopod",
+  "side": -1,
+  "parent": "L_P4_24_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P5_25_-1_0",
+  "appendage": "pleopod 5",
+  "part": "protopod",
+  "side": -1,
+  "parent": "Seg5",
+  "r_cm": 0.144
+ },
+ {
+  "node": "L_P5_25_-1_1",
+  "appendage": "pleopod 5",
+  "part": "exopod",
+  "side": -1,
+  "parent": "L_P5_25_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_P5_25_-1_2",
+  "appendage": "pleopod 5",
+  "part": "endopod",
+  "side": -1,
+  "parent": "L_P5_25_-1_0",
+  "r_cm": 0.08
+ },
+ {
+  "node": "L_A_2_-1_0",
+  "appendage": "antenna",
+  "part": "peduncle",
+  "side": -1,
+  "parent": "Body",
+  "r_cm": 0.12
+ },
+ {
+  "node": "L_A_2_-1_1",
+  "appendage": "antenna",
+  "part": "scaphocerite",
+  "side": -1,
+  "parent": "L_A_2_-1_0",
+  "r_cm": 0.12
+ },
+ {
+  "node": "L_A_2_-1_2",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": -1,
+  "parent": "L_A_2_-1_0",
+  "r_cm": 0.04
+ },
+ {
+  "node": "L_A_2_-1_3",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": -1,
+  "parent": "L_A_2_-1_2",
+  "r_cm": 0.036
+ },
+ {
+  "node": "L_A_2_-1_4",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": -1,
+  "parent": "L_A_2_-1_3",
+  "r_cm": 0.033
+ },
+ {
+  "node": "L_A_2_-1_5",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": -1,
+  "parent": "L_A_2_-1_4",
+  "r_cm": 0.029
+ },
+ {
+  "node": "L_A_2_-1_6",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": -1,
+  "parent": "L_A_2_-1_5",
+  "r_cm": 0.025
+ },
+ {
+  "node": "L_A_2_-1_7",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": -1,
+  "parent": "L_A_2_-1_6",
+  "r_cm": 0.021
+ },
+ {
+  "node": "L_A_2_-1_8",
+  "appendage": "antenna",
+  "part": "flagellum",
+  "side": -1,
+  "parent": "L_A_2_-1_7",
+  "r_cm": 0.018
+ }
+]

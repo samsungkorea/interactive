@@ -133,7 +133,7 @@ def wpt(x, y):
     return np.array([(x - 300) * S, 0.0, (50 - y) * S])
 
 
-def tube_bm(P, R, ring=12, cap=4):
+def tube_bm(P, R, ring=12, cap=4, flat=1.0):
     """Closed tube along P (n,3) with radii R and hemispherical end caps."""
     n = len(P)
     T = np.gradient(P, axis=0)
@@ -164,7 +164,7 @@ def tube_bm(P, R, ring=12, cap=4):
         if r < 1e-5:
             rv.append([b.verts.new(c)])
             continue
-        rv.append([b.verts.new(c + (math.cos(t) * Nn + math.sin(t) * Bn) * r)
+        rv.append([b.verts.new(c + (math.cos(t) * Nn + math.sin(t) * Bn * flat) * r)
                    for t in np.linspace(0, 2 * math.pi, ring, endpoint=False)])
     for A, B_ in zip(rv[:-1], rv[1:]):
         if len(A) == 1 and len(B_) == 1:
@@ -198,132 +198,118 @@ def body_bvh(ob):
 
 
 def build_limbs(nodes):
-    """Every limb is its own chain: body -> seg0 -> seg1 -> ... -> tip.
-    No limb hangs from another limb. Each one gets its own depth lane so that
-    no two tubes touch anywhere along their length (checked in 3D)."""
-    order = sorted(range(len(LIMBS)), key=lambda k: (LIMBS[k]["static"], LIMBS[k]["pts"][0][0]))
-    lanes = []          # (points (n,3), radii) of placed legs, side +1
-    report = []
-    kinds = {}
-    for k in order:
-        L = LIMBS[k]
-        P = np.array(L["pts"], float)
-        R = np.maximum(np.array(L["r"], float) * S, 0.012)
-        Lpx = L["len"]
-        bx = (P[0, 0] - 300) * S
-        ci = chain_index(bx)
-        if L["static"]:
-            kind = "S"
-        elif ci == 0:
-            kind = "A" if (P[0, 0] < 120 or Lpx > 170) else "W"
-        else:
-            kind = "P%d" % ci if ci < 7 else "T"
-        kinds[k] = kind
-        nseg = 1 if L["static"] or Lpx < 12 else 2 if Lpx < 30 else 3 if Lpx < 70 else 4 if Lpx < 120 else 5
-        cuts = np.linspace(0, len(P) - 1, nseg + 1).round().astype(int)
-        t = np.linspace(0, 1, len(P))
-        splay = 0 if kind == "S" else 0.45 * min(1, Lpx / 40) * t ** 1.3
+    """Anatomical appendages (anatomy.py): one node per podomere / ramus / flagellum piece.
+    Each appendage gets its own outward swing so that nothing touches at rest."""
+    import anatomy
+    manifest = []
+    worst = []
+    for side in (1, -1):
+        placed, names = [], []       # (points (n,3), radii) of finished appendages on this side
+        # the long antenna goes last: it sweeps back outside everything else
+        for A in sorted(anatomy.appendages(side), key=lambda a: a["name"] == "antenna"):
+            par = nodes[A["parent"]]
+            bv = body_bvh(par)
 
-        fb = [False]
+            def bone_geo(B, s, geo=None):
+                g = geo or B
+                P = np.array(g["pts"], float)
+                W = np.array(g["w"], float)
+                Wp = np.array([wpt(x, y) for x, y in P])
+                depth = A["y0"] + B.get("dy", 0.0) + W * (A["spread"] + s)
+                Wp[:, 1] = -side * depth
+                R = np.maximum(np.array(g["r"], float) * S, 0.012)
+                if geo is None and B["parent"] < 0:
+                    # sink the root into the body, straight back along the limb, so it is attached
+                    dirv = Wp[0] - Wp[1]
+                    dirv /= np.linalg.norm(dirv) + 1e-9
+                    hit = bv.ray_cast(Vector(Wp[0]), Vector(dirv), 2.5)[0]
+                    loc, _, _, d = bv.find_nearest(Vector(Wp[0]))
+                    if hit is not None:
+                        d = (hit - Vector(Wp[0])).length
+                        inner = np.array(hit) + dirv * 0.06
+                    elif loc is not None and d > 1e-4:
+                        inner = np.array(loc) + (np.array(loc) - Wp[0]) / d * 0.06
+                    else:
+                        inner = None
+                    if inner is not None:
+                        n = max(1, int(np.ceil(d / 0.06)))
+                        Wp = np.vstack([np.linspace(inner, Wp[0], n + 1)[:-1], Wp])
+                        R = np.concatenate([np.full(n, R[0]), R])
+                return Wp, R
 
-        def path(y0, yr=None, dz=0.0):
-            Wp = np.array([wpt(x, y) for x, y in P])
-            yr = y0 if yr is None else yr
-            e = np.clip(t / 0.25, 0, 1)
-            Wp[:, 1] = -(yr + (y0 - yr) * e * e * (3 - 2 * e) + splay)
-            # Root not on the body at this depth? Continue the leg straight back, staying in
-            # its own lane, until it enters the body (so roots of neighbours stay apart).
-            bv = body_bvh(nodes[CHAIN[ci]])
-            kk = min(4, len(Wp) - 1)
-            dirv = Wp[0] - Wp[kk]
-            dirv[1] = 0
-            dirv /= np.linalg.norm(dirv) + 1e-9
-            loc, nor, _, d = bv.find_nearest(Vector(Wp[0]))
-            if loc is not None and d > 0.01:
-                hit = bv.ray_cast(Vector(Wp[0]), Vector(dirv), 2.5)[0]
-                if hit is None:
-                    up = np.array([0.0, 0.0, 1.0])
-                    hit = bv.ray_cast(Vector(Wp[0]), Vector(up), 2.5)[0]
-                    dirv = up if hit is not None else dirv
-                if hit is not None:
-                    dd = (hit - Vector(Wp[0])).length
-                    inner = np.array(hit) + dirv * 0.05
-                else:
-                    # body too narrow here (head tip): aim at a nearby surface point, shifted
-                    # up/down by dz so that neighbours do not converge on one spot
-                    fb[0] = True
-                    loc = bv.find_nearest(Vector(Wp[0] + np.array([0.0, 0.0, dz])))[0]
-                    dd = (loc - Vector(Wp[0])).length
-                    inner = np.array(loc) + (np.array(loc) - Wp[0]) / dd * 0.05
-                n = max(2, int(np.ceil((dd + 0.05) / 0.05)))
-                return np.linspace(inner, Wp[0], n + 1)[:-1], Wp
-            return np.zeros((0, 3)), Wp
+            def samples(s):
+                pts, rad = [], []
+                for B in A["bones"]:
+                    flat = B.get("flat", 1.0)
+                    for g in [None] + B.get("extra", []):
+                        Wp, R = bone_geo(B, s, g)
+                        for a in range(len(Wp) - 1):
+                            n = max(2, int(np.linalg.norm(Wp[a + 1] - Wp[a]) / 0.04) + 1)
+                            u = np.linspace(0, 1, n)[:, None]
+                            c = Wp[a] + (Wp[a + 1] - Wp[a]) * u
+                            r = R[a] + (R[a + 1] - R[a]) * u[:, 0]
+                            if flat < 1:      # a blade: wide in the picture plane, thin in depth
+                                tdir = Wp[a + 1] - Wp[a]
+                                nrm = np.array([-tdir[2], 0.0, tdir[0]])
+                                nrm /= np.linalg.norm(nrm) + 1e-9
+                                for k in (-0.8, -0.4, 0.0, 0.4, 0.8):
+                                    pts.append(c + nrm * (k * r)[:, None])
+                                    rad.append(r * max(flat, 0.25))
+                            else:
+                                pts.append(c)
+                                rad.append(r)
+                return np.vstack(pts), np.concatenate(rad)
 
-        def whole(y0, yr=None, dz=0.0):
-            stub, Wp = path(y0, yr, dz)
-            return np.vstack([stub, Wp]), np.concatenate([np.full(len(stub), R[0]), R])
-
-        if L["static"]:
-            y0, clear = 0.15 + 0.35 * L["depth"], None
-        else:
-            best = (-1e9, 0.15, 0.15, 0.0)
-            found = False
-            for y0 in np.arange(0.15, 1.4, 0.02):
-                for yr in np.arange(0.15, min(y0, 0.75) + 1e-9, 0.04):
-                    for dz in (0.0, 0.14, -0.14, 0.28, -0.28, 0.42, -0.42, 0.56, -0.56):
-                        fb[0] = False
-                        Wp, Rw = whole(y0, yr, dz)
-                        c = 1e9
-                        for Q, QR in lanes:
-                            d = np.linalg.norm(Wp[:, None, :] - Q[None, :, :], axis=2) - (Rw[:, None] + QR[None, :])
-                            c = min(c, d.min())
-                            if c < best[0]:
-                                break
-                        if c > best[0]:
-                            best = (c, y0, yr, dz)
-                        found = c >= 0.03
-                        if found or not fb[0]:
-                            break
-                    if found:
-                        break
-                if found:
+            best = (-1e9, 0.0, "")
+            for s in np.arange(0.0, 1.2, 0.04):
+                Q, QR = samples(s)
+                c, who = 1e9, ""
+                for (Q2, R2), nm in zip(placed, names):
+                    d = np.linalg.norm(Q[:, None, :] - Q2[None, :, :], axis=2) - (QR[:, None] + R2[None, :])
+                    if d.min() < c:
+                        c, who = d.min(), nm
+                if c > best[0]:
+                    best = (c, s, who)
+                if c >= 0.02:
                     break
-            clear, y0, yr, dz = best
-            lanes.append(whole(y0, yr, dz))
-            report.append({"leg": k, "kind": kind, "len_px": Lpx, "root": L["root"], "segments": nseg,
-                           "lane_cm": round(float(y0), 2),
-                           "clearance_px": None if clear > 1e8 else round(float(clear / S), 2)})
-        stub, Wp1 = path(y0, None, 0.0) if L["static"] else path(y0, yr, dz)
-        for side in (1, -1):
-            Wp, st = Wp1.copy(), stub.copy()
-            if side < 0:
-                Wp[:, 1] *= -1
-                st[:, 1] *= -1
-            prev = None
-            for si in range(nseg):
-                a, b_ = cuts[si], max(cuts[si + 1], cuts[si] + 1)
-                pts, rr = Wp[a:b_ + 1], R[a:b_ + 1]
-                if len(pts) < 2:
-                    continue
-                parent = prev if prev is not None else nodes[CHAIN[ci]]
-                if prev is None and len(st):
-                    pts = np.vstack([st, pts])
-                    rr = np.concatenate([np.full(len(st), rr[0]), rr])
-                prev = make(f"L_{kind}_{k}_{side}_{si}", [tube_bm(pts, rr)], Vector(pts[0]), parent, 1.0)
-    ids = [r["leg"] for r in report]
-    for a in range(len(lanes)):
-        for b in range(a + 1, len(lanes)):
-            (Q1, R1), (Q2, R2) = lanes[a], lanes[b]
-            d = np.linalg.norm(Q1[:, None, :] - Q2[None, :, :], axis=2) - (R1[:, None] + R2[None, :])
-            if d.min() < 0.03:
-                i1, i2 = np.unravel_index(d.argmin(), d.shape)
-                print("PAIR", ids[a], ids[b], round(float(d.min() / S), 2), "px at", i1, len(Q1), i2, len(Q2), Q1[i1].round(2), Q2[i2].round(2))
-    json.dump(report, open(os.path.join(HERE, "reference", "leg_report.json"), "w"), indent=1)
-    bad = [r for r in report if r["clearance_px"] is not None and r["clearance_px"] < 0]
-    print("limbs", len(LIMBS), "kinds", {v: list(kinds.values()).count(v) for v in set(kinds.values())})
-    print("legs", len(report), "touching another leg:", len(bad), [(r["leg"], r["clearance_px"]) for r in bad],
-          "max lane", max(r["lane_cm"] for r in report))
+            clear, s, who = best
+            placed.append(samples(s))
+            names.append(A["name"])
+            worst.append((round(float(min(clear, 9)) / S, 2), A["name"], "vs " + who, side))
+            obs = []
+            for bi, B in enumerate(A["bones"]):
+                Wp, R = bone_geo(B, s)
+                parent = par if B["parent"] < 0 else obs[B["parent"]]
+                bms = [tube_bm(Wp, R, flat=B.get("flat", 1.0))]
+                for g in B.get("extra", []):
+                    Wq, Rq = bone_geo(B, s, g)
+                    bms.append(tube_bm(Wq, Rq))
+                name = f"L_{A['kind']}_{A['id']}_{side}_{bi}"
+                piv = Vector(Wp[0])
+                obs.append(make(name, bms, piv, parent, 1.0))
+                manifest.append(dict(node=name, appendage=A["name"], part=B["name"], side=side,
+                                     parent=parent.name, r_cm=round(float(R[0]), 3)))
+    json.dump(manifest, open(os.path.join(HERE, "reference", "anatomy_manifest.json"), "w"), indent=1)
+    worst.sort()
+    print("appendage nodes", len(manifest), "smallest rest clearance (px):", worst[:4])
 
+
+# Thoracic sternum: the underside of the cephalothorax that the mouthparts and legs
+# grow from. The photo-fitted carapace shell stops at its lower rim, so add it here.
+_st = [(98, 56, 5), (115, 65, 7.5), (130, 75, 9), (150, 84, 10), (170, 92, 10), (190, 98, 10),
+       (210, 103, 9.5), (228, 107, 8.5), (244, 110, 7)]
+_P = np.array([wpt(x, y) for x, y, _ in _st])
+_sb = tube_bm(_P, np.array([r for *_, r in _st]) * S, ring=20, flat=1.6)
+_want = parts["Body"][0].loops.layers.uv.active.name       # same UV layer as the shells, or it loses its colour
+_have = _sb.loops.layers.uv.active
+if _have.name != _want:
+    _new = _sb.loops.layers.uv.new(_want)
+    _have = _sb.loops.layers.uv[[l.name for l in _sb.loops.layers.uv if l.name != _want][0]]
+    for f in _sb.faces:
+        for l in f.loops:
+            l[_new].uv = l[_have].uv
+    _sb.loops.layers.uv.remove(_have)
+parts["Body"].append(_sb)
 
 nodes = {}
 prev = None
