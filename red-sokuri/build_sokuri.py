@@ -9,10 +9,15 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
-R_RIM, HEIGHT, R_BASE = 17.6, 11.5, 9.0     # inner rim radius, height, flat base radius
-T = 0.16                                    # wall thickness
-RIB = 0.12                                  # rib width
-NCOL = 216                                  # vertical ribs round the wall
+# SOKURI_SCALE makes a bigger basket of the same shape; the holes stay about the same size.
+K = float(os.environ.get("SOKURI_SCALE", "1"))
+NAME = "red_sokuri" if K == 1 else "red_sokuri_big"
+R_RIM, HEIGHT, R_BASE = 17.6 * K, 11.5 * K, 9.0 * K     # inner rim radius, height, flat base radius
+T = 0.16 * K ** 0.5                         # wall thickness
+RIB = 0.12 * K ** 0.3                       # rib width
+NCOL = 36 * int(round(6 * K ** 0.75))       # vertical ribs round the wall
+PITCH = 2 * math.pi * R_RIM / NCOL * 0.86   # spacing of the horizontal ribs
+LIP = K ** 0.6                              # rim lip size factor
 
 
 def bezier(p0, p1, p2, p3, n):
@@ -84,24 +89,24 @@ def closed_ring(bm, sect, seg=NCOL):
 bm = bmesh.new()
 
 # --- wall: from the base edge up to just under the rim -------------------------------
-wall_curve = bezier(np.array([R_BASE, 0.0]), np.array([14.6, 0.1]), np.array([16.9, 5.6]),
+wall_curve = bezier(np.array([R_BASE, 0.0]), np.array([14.6 * K, 0.1 * K]), np.array([16.9 * K, 5.6 * K]),
                     np.array([R_RIM, HEIGHT]), 200)
-wall, wall_len = resample(wall_curve, 0.44)
+wall, wall_len = resample(wall_curve, PITCH)
 nw = len(wall) - 1
 mid = int(round(nw * 0.52))
 # closed bands as on the photos: at the foot of the wall, one round the middle, a wide one under the rim
 lattice(bm, wall, NCOL, solid_rows={0, mid, nw - 2, nw - 1}, major=9)
 
 # --- base: fewer ribs toward the centre, separated by closed rings --------------------
-def flat(r0, r1, step=0.44):
+def flat(r0, r1, step=PITCH):
     n = max(2, int(round((r0 - r1) / step)))
     return np.stack([np.linspace(r1, r0, n + 1), np.zeros(n + 1)], 1)
 
-b1 = flat(R_BASE, 4.6)
+b1 = flat(R_BASE, 4.6 * K)
 lattice(bm, b1, NCOL // 2, solid_rows={0}, major=9)
-b2 = flat(4.6, 2.3)
+b2 = flat(4.6 * K, 2.3 * K)
 lattice(bm, b2, NCOL // 4, solid_rows={0}, major=9)
-revolve(bm, [(0.0001, 0.0), (0.8, 0.0), (1.6, 0.0), (2.3, 0.0)])
+revolve(bm, [(0.0001, 0.0), (0.8 * K, 0.0), (1.6 * K, 0.0), (2.3 * K, 0.0)])
 
 bm.normal_update()
 me = bpy.data.meshes.new("shell")
@@ -125,10 +130,10 @@ bpy.ops.object.modifier_apply(modifier="t")
 # --- solid parts: rolled rim, raised outer ribs, foot ring ------------------------------
 bm = bmesh.new()
 # rim: the wall top turns outward into a rounded lip that hangs down a little
-cx, cz, ro, ri = R_RIM + 0.62, HEIGHT - 0.05, 0.78, 0.78 - 0.2
+cx, cz, ro, ri = R_RIM + 0.62 * LIP, HEIGHT - 0.05, 0.78 * LIP, 0.78 * LIP - 0.2 * LIP
 outer = [(cx + ro * math.cos(a), cz + ro * math.sin(a)) for a in np.linspace(math.radians(200), math.radians(-28), 22)]
 inner = [(cx + ri * math.cos(a), cz + ri * math.sin(a)) for a in np.linspace(math.radians(-28), math.radians(180), 18)]
-sect = [(R_RIM - T / 2, HEIGHT - 0.55)] + outer + inner + [(R_RIM + T / 2, HEIGHT - 0.55)]
+sect = [(R_RIM - T / 2, HEIGHT - 0.55 * LIP)] + outer + inner + [(R_RIM + T / 2, HEIGHT - 0.55 * LIP)]
 closed_ring(bm, sect[::-1])
 
 # raised ribs on the outside of the wall, in line with the wider lattice ribs
@@ -186,7 +191,7 @@ bpy.ops.object.shade_smooth()
 ob.data.set_sharp_from_angle(angle=math.radians(40))
 
 print("faces", len(ob.data.polygons), "verts", len(ob.data.vertices), "wall rows", nw)
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "red_sokuri.blend"))
-bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "red_sokuri.glb"), export_format="GLB", export_yup=True,
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, NAME + ".blend"))
+bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, NAME + ".glb"), export_format="GLB", export_yup=True,
                           export_animations=False)
-print("wrote", os.path.getsize(os.path.join(HERE, "red_sokuri.glb")))
+print("wrote", os.path.getsize(os.path.join(HERE, NAME + ".glb")))

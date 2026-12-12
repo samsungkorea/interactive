@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>소쿠리에 담긴 보리새우</title>
+<meta name="claude:search" content="커다란 빨간 소쿠리에 보리새우 여러 마리가 수북이 담긴 3D 장면. 몸통은 물리 시뮬레이션으로 쌓았고 다리와 더듬이는 중력으로 늘어진 자세다. 드래그로 돌려 보는 뷰어.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f2f0,#151312);--ink:light-dark(#1b1614,#efe9e4);--mute:light-dark(#71665f,#a39890)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow:hidden}
+#v{position:fixed;inset:0;touch-action:none}
+canvas{display:block;outline:none}
+#ui{position:fixed;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;color:var(--mute);font-size:13px}
+#ui button{pointer-events:auto;font:inherit;color:var(--ink);background:light-dark(#fff,#262220);border:1px solid light-dark(#ddd6d1,#36302c);border-radius:8px;height:40px;padding:0 14px;cursor:pointer;transition:transform .12s}
+#ui button:active{transform:scale(.96)}
+#ui button:focus-visible{outline:2px solid #c8281c;outline-offset:2px}
+@media(max-width:560px){#ui>span{display:none}#ui{justify-content:flex-end}}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
+</style>
+</head>
+<body>
+<div id="load">모델 불러오는 중…</div>
+<div id="v"></div>
+<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><button id="reset" type="button">처음 시점</button></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
+<script>
+{
+const PRAWN='/_blob/127753a688b5407441443c2d83260627',BASKET='/_blob/757ef29ddd4b6489c0b53b88b0c4b65d';
+const box=document.getElementById('v'),load=document.getElementById('load');
+const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
+r.setPixelRatio(Math.min(devicePixelRatio,2));
+r.outputEncoding=THREE.sRGBEncoding;
+r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=.9;
+box.appendChild(r.domElement);
+const scene=new THREE.Scene();
+scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironment(),.04).texture;
+const cam=new THREE.PerspectiveCamera(30,1,1,2000);
+const key=new THREE.DirectionalLight(0xffffff,1.1);key.position.set(-20,60,30);scene.add(key);
+const ctl=new THREE.OrbitControls(cam,r.domElement);
+ctl.enableDamping=true;ctl.dampingFactor=.08;ctl.maxPolarAngle=Math.PI*.62;
+// the scene is still, so a frame is drawn only when the view changes
+let dirty=true;const draw=()=>{dirty=true};
+ctl.addEventListener('change',draw);
+const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();draw()};
+new ResizeObserver(fit).observe(box);
+const tgt=new THREE.Vector3(0,7,0);
+const reset=()=>{const d=62/(Math.tan(cam.fov*Math.PI/360))*(cam.aspect<1?.62/cam.aspect:.6);cam.position.copy(tgt).add(new THREE.Vector3(0,.82,.58).normalize().multiplyScalar(d));ctl.target.copy(tgt);ctl.minDistance=12;ctl.maxDistance=d*3;ctl.update();draw()};
+document.getElementById('reset').addEventListener('click',reset);
+const gl=new THREE.GLTFLoader(),get=u=>new Promise((ok,no)=>gl.load(u,ok,undefined,no));
+let got=0;const step=()=>{load.textContent=`모델 불러오는 중… ${++got}/3`};
+Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),fetch('pile.json').then(x=>x.json()).then(j=>(step(),j))]).then(([pg,bg,pile])=>{
+  scene.add(bg.scene);
+  bg.scene.traverse(o=>{if(o.material)o.material.envMapIntensity=.5});
+  const src={};pg.scene.traverse(o=>{if(o.isMesh)src[o.name]=o});
+  const n=pile.prawns.length,m=new THREE.Matrix4();
+  pile.nodes.forEach((name,i)=>{const o=src[name];if(!o)return;
+    if(o.material.map)o.material.map.anisotropy=8;o.material.side=THREE.DoubleSide;o.material.envMapIntensity=.6;
+    const im=new THREE.InstancedMesh(o.geometry,o.material,n);
+    for(let p=0;p<n;p++){const a=pile.prawns[p],k=i*12;
+      m.set(a[k],a[k+1],a[k+2],a[k+3],a[k+4],a[k+5],a[k+6],a[k+7],a[k+8],a[k+9],a[k+10],a[k+11],0,0,0,1);im.setMatrixAt(p,m)}
+    im.frustumCulled=false;scene.add(im)});
+  window.__scene={ctl,cam,draw};
+  reset();load.remove();
+}).catch(()=>{load.textContent='모델을 불러오지 못했습니다'});
+const tick=()=>{requestAnimationFrame(tick);ctl.update();if(dirty){dirty=false;r.render(scene,cam)}};
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
