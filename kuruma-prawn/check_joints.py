@@ -14,7 +14,6 @@ for o in bpy.data.objects:
         trees[p.name]=BVHTree.FromPolygons([v.co.copy() for v in me.vertices],[tuple(f.vertices) for f in me.polygons])
     c=o.matrix_world.translation
     loc,nor,idx,d=trees[p.name].find_nearest(c)
-    inside=(c-loc).dot(nor)<0
-    res.append((0.0 if inside else round(d/0.04,1),o.name,p.name))
+    res.append((round(d/0.04,1),o.name,p.name))
 res.sort(reverse=True)
 print('GAPS',res[:12]); print('GAPN',len(res),'outside>1px',sum(r[0]>1 for r in res),'>3px',sum(r[0]>3 for r in res))
