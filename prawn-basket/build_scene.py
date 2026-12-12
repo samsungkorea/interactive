@@ -220,6 +220,15 @@ for k in range(ROLLS):
     poses.append([round(float(v), 4) for n in limb_nodes for v in pose[n]])
     print(f"roll {k * 360 // ROLLS:3d} deg relaxed ({time.time() - t0:.0f}s)", flush=True)
 
+# start with the pile centred in the basket: shift every prawn by the pile's horizontal centroid
+# (the viewer settles the pile on its collision spheres before the first frame)
+_c = np.mean([np.array(b["world"])[:3, 3] for b in bodies], axis=0)
+for b in bodies:
+    W = np.array(b["world"])
+    W[0, 3] -= _c[0]
+    W[2, 3] -= _c[2]
+    b["world"] = W.tolist()
+print("pile centroid moved by", np.round(_c[[0, 2]], 2), "cm to the centre")
 out = dict(nodes=names, parent=[idx.get(nodes[n]["pname"], -1) for n in names],
            t=[round(float(v), 4) for n in names for v in nodes[n]["t"]],
            limb=[idx[n] for n in limb_nodes], tips=[round(float(v), 4) for n in limb_nodes for v in tips[n]],
