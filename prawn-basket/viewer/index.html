@@ -28,13 +28,18 @@ const box=document.getElementById('v'),load=document.getElementById('load');
 const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
 r.setPixelRatio(Math.min(devicePixelRatio,2));
 r.outputEncoding=THREE.sRGBEncoding;
-r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=.9;
+r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=.82;
 box.appendChild(r.domElement);
 const scene=new THREE.Scene();
 scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironment(),.04).texture;
 // fixed view: straight down into the basket
 const cam=new THREE.PerspectiveCamera(26,1,5,1000);cam.up.set(0,0,-1);
-const key=new THREE.DirectionalLight(0xffffff,1.1);key.position.set(-25,60,20);scene.add(key);
+r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
+// one strong lamp from the upper left, low fill: shadows fall across the pile, through the mesh and onto the floor
+const key=new THREE.DirectionalLight(0xfff4e6,2.2);key.position.set(-38,80,-30);key.castShadow=true;
+key.shadow.mapSize.set(3072,3072);const sc=key.shadow.camera;sc.left=sc.bottom=-44;sc.right=sc.top=44;sc.near=20;sc.far=160;sc.updateProjectionMatrix();
+key.shadow.bias=-.0006;key.shadow.normalBias=.06;key.shadow.radius=3;scene.add(key);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.ShadowMaterial({opacity:.32}));floor.rotation.x=-Math.PI/2;floor.position.y=-.75;floor.receiveShadow=true;scene.add(floor);
 let dirty=true;
 const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;
   cam.position.set(0,20+35/Math.tan(cam.fov*Math.PI/360)/Math.min(1,cam.aspect),0);cam.lookAt(0,0,0);cam.updateProjectionMatrix();dirty=true};
@@ -45,7 +50,7 @@ const D=Math.PI/180,FLEX=[8,16,24,28,30,28,26].map(x=>x*D),CHAIN=['Body','Seg1',
 let rig=null;
 Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),fetch('pile.json').then(x=>x.json()).then(j=>(step(),j))]).then(([pg,bg,pile])=>{
   scene.add(bg.scene);
-  bg.scene.traverse(o=>{if(o.material)o.material.envMapIntensity=.5});
+  bg.scene.traverse(o=>{if(o.material){o.material.envMapIntensity=.35;o.castShadow=o.receiveShadow=true}});
   const src={};pg.scene.traverse(o=>{if(o.isMesh)src[o.name]=o});
   const N=pile.prawns.length,n=pile.nodes.length;
   // nodes in parent-before-child order
@@ -53,8 +58,9 @@ Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),fetc
   for(let i=0;i<n;i++)visit(i);
   const info=pile.nodes.map((name,i)=>{const k=name.split('_'),limb=k[0]==='L';
     const o=src[name];let im=null;
-    if(o){if(o.material.map)o.material.map.anisotropy=4;o.material.side=THREE.DoubleSide;o.material.envMapIntensity=.6;
-      im=new THREE.InstancedMesh(o.geometry,o.material,N);im.frustumCulled=false;scene.add(im)}
+    if(o){if(o.material.map)o.material.map.anisotropy=4;o.material.side=THREE.DoubleSide;o.material.shadowSide=THREE.DoubleSide;o.material.envMapIntensity=.55;o.material.roughness=.38; // wet shell
+      
+      im=new THREE.InstancedMesh(o.geometry,o.material,N);im.frustumCulled=false;im.castShadow=im.receiveShadow=true;scene.add(im)}
     const side=limb?+k[3]:0,lean=12*D;
     return{im,t:new THREE.Vector3(pile.t[i*3],pile.t[i*3+1],pile.t[i*3+2]),chain:CHAIN.indexOf(name),
       kind:limb?k[1]:'',id:limb?+k[2]:0,side,bi:limb?+k[4]:0,
