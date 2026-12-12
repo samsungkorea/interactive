@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>소쿠리에 담긴 보리새우</title>
-<meta name="claude:search" content="커다란 빨간 소쿠리에 보리새우 여러 마리가 수북이 담긴 3D 장면. 몸통은 물리 시뮬레이션으로 쌓았고 다리와 더듬이는 중력으로 늘어진 자세다. 위에서 내려다보는 고정 시점이고, 살아 있는 새우처럼 다리와 헤엄다리, 더듬이가 잔잔하게 움직인다.">
+<meta name="claude:search" content="커다란 빨간 소쿠리에 보리새우 여러 마리가 수북이 담긴 3D 장면. 몸통은 물리 시뮬레이션으로 쌓았고 다리와 더듬이는 중력으로 늘어진 자세다. 위에서 내려다보는 고정 시점이고, 살아 있는 새우처럼 다리와 헤엄다리, 더듬이가 꿈틀거리고 가끔 꼬리를 튕기며 자리를 조금씩 바꾼다.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f2f0,#151312);--ink:light-dark(#1b1614,#efe9e4);--mute:light-dark(#71665f,#a39890)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -63,38 +63,74 @@ Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),fetc
   const prawns=pile.prawns.map(p=>{const a=p.w,W=new THREE.Matrix4().set(a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9],a[10],a[11],0,0,0,1);
     const q=pile.nodes.map((_,i)=>p.q[i]?new THREE.Quaternion(...p.q[i]):null);
     return{W,curl:p.curl,q,ph:rnd()*6.283,ph2:rnd()*6.283,ph3:rnd()*6.283,rate:.8+rnd()*.5,M:pile.nodes.map(()=>new THREE.Matrix4())}});
+  const ys=prawns.map(P=>P.W.elements[13]),y0=Math.min(...ys),y1=Math.max(...ys);prawns.forEach(P=>P.free=.25+.75*(P.W.elements[13]-y0)/(y1-y0||1));
   rig={order,info,prawns,parent:pile.parent};
-  pose(0);fit();load.remove();
+  pose(0,0);fit();load.remove();
 }).catch(()=>{load.textContent='모델을 불러오지 못했습니다'});
 
-const Z=new THREE.Vector3(0,0,1),one=new THREE.Vector3(1,1,1),qa=new THREE.Quaternion(),ql=new THREE.Quaternion(),L=new THREE.Matrix4();
-// how busy a group of limbs is right now: long quiet spells, short stirrings
-const stir=(t,w,ph)=>{const s=Math.sin(t*w+ph)*.5+Math.sin(t*w*.37+ph*1.7)*.5;return s>.25?Math.min(1,(s-.25)*2.5)**2:0};
-function pose(T){
+const Z=new THREE.Vector3(0,0,1),Y=new THREE.Vector3(0,1,0),X=new THREE.Vector3(1,0,0),one=new THREE.Vector3(1,1,1);
+const qa=new THREE.Quaternion(),ql=new THREE.Quaternion(),qr=new THREE.Quaternion(),L=new THREE.Matrix4(),R=new THREE.Matrix4(),Wm=new THREE.Matrix4(),v3=new THREE.Vector3();
+const sp=()=>({a:0,v:0,t:0}),stepS=(s,k,z,h)=>{s.v+=(k*(s.t-s.a)-2*Math.sqrt(k)*z*s.v)*h;s.a+=s.v*h};
+const REACH=3.5;   // how far (cm) a prawn may wander from where it settled: the pile shuffles but stays in the basket
+let rnd=Math.random;
+function life(P){ // per-prawn state that makes it look alive
+  P.home=new THREE.Vector3().setFromMatrixPosition(P.W);P.back=new THREE.Vector3(1,0,0).transformDirection(P.W);P.back.y=0;P.back.normalize();
+  P.ox=sp();P.oz=sp();P.yaw=sp();P.roll=sp();P.hop=sp();P.cs=sp();P.ex=0;P.next=1+rnd()*6;P.flex=0;P.tl=rnd()*10;P.ts=rnd()*10;P.ta=rnd()*10}
+function kick(P,str,all){ // a tail flick: the belly snaps shut, the prawn jerks tail-first and its neighbours get jostled
+  P.flex=.07+.05*str;P.cs.t=.35+.5*str;P.ex=Math.min(1.6,P.ex+.6+str);
+  const d=(.8+2.4*str)*(rnd()<.8?1:-1),ang=(rnd()-.5)*1.2,c=Math.cos(ang),s=Math.sin(ang);
+  let tx=P.ox.t+(P.back.x*c-P.back.z*s)*d,tz=P.oz.t+(P.back.x*s+P.back.z*c)*d;const m=Math.hypot(tx,tz);
+  if(m>REACH){tx*=REACH/m;tz*=REACH/m}
+  {const hr=Math.hypot(P.home.x,P.home.z),nx=P.home.x+tx,nz=P.home.z+tz,nr=Math.hypot(nx,nz);if(nr>hr+.3){const k=(hr+.3)/nr;tx=nx*k-P.home.x;tz=nz*k-P.home.z}} // never further out toward the wall than where it settled
+  P.ox.t=tx;P.oz.t=tz;P.yaw.t=Math.max(-.35,Math.min(.35,P.yaw.t+(rnd()-.5)*.5*str));
+  P.roll.v+=(rnd()-.5)*3*str;P.hop.v+=(10+26*str)*P.free;
+  if(all)for(const Q of all){if(Q===P)continue;const dx=Q.home.x+Q.ox.a-P.home.x-P.ox.a,dz=Q.home.z+Q.oz.a-P.home.z-P.oz.a,dd=Math.hypot(dx,dz);
+    if(dd<9){const w=(1-dd/9)*str;Q.ox.v+=dx/(dd+.1)*9*w;Q.oz.v+=dz/(dd+.1)*9*w;Q.roll.v+=(rnd()-.5)*2*w;Q.ex=Math.min(1.6,Q.ex+.5*w);if(rnd()<.35*w)Q.next=Math.min(Q.next,.12+rnd()*.3)}}}
+window.__kick=i=>kick(rig.prawns[i],1,rig.prawns);
+function pose(T,h){
   const{order,info,prawns,parent}=rig;
-  for(let p=0;p<prawns.length;p++){const P=prawns[p],t=T*P.rate;
-    const legs=stir(t,.23,P.ph),swim=stir(t,.31,P.ph2),curl=P.curl+.01*Math.sin(t*.8+P.ph3)+.012*swim*Math.sin(t*2.1+P.ph);
+  for(let p=0;p<prawns.length;p++){const P=prawns[p];
+    if(!P.home){life(P)}
+    if(h>0){
+      P.next-=h;if(P.next<0){const big=rnd()<.25;kick(P,big?.7+rnd()*.3:.15+rnd()*.35,prawns);P.next=(big?3:1.2)+rnd()*5}
+      if(P.flex>0){P.flex-=h;if(P.flex<=0)P.cs.t=0}
+      const n=Math.max(1,Math.ceil(h/.008)),q=h/n;
+      for(let i=0;i<n;i++){stepS(P.ox,70,.8,q);stepS(P.oz,70,.8,q);stepS(P.yaw,60,.8,q);stepS(P.roll,90,.45,q);stepS(P.cs,P.flex>0?1800:260,.55,q);
+        P.hop.v+=(-120*P.hop.a-14*P.hop.v)*q-(P.hop.a>0?160*q:0);P.hop.a+=P.hop.v*q;if(P.hop.a<0){P.hop.a=0;P.hop.v=0}}
+      {const hr=Math.hypot(P.home.x,P.home.z)+.8,nx=P.home.x+P.ox.a,nz=P.home.z+P.oz.a,nr=Math.hypot(nx,nz);if(nr>hr){P.ox.a=nx*hr/nr-P.home.x;P.oz.a=nz*hr/nr-P.home.z;P.ox.v*=.3;P.oz.v*=.3}}
+      P.ex*=Math.exp(-h/1.1);
+      const e=P.ex;P.tl+=h*P.rate*(3.2+5*e);P.ts+=h*P.rate*(7+6*e);P.ta+=h*P.rate*(1.6+3*e);
+    }
+    const t=T*P.rate,e=P.ex,legs=Math.min(1,.35+.65*stir(t,.5,P.ph)+e),swim=Math.min(1,.2+.8*stir(t,.7,P.ph2)+e);
+    const curl=P.curl+.02*Math.sin(t*1.1+P.ph3)+.03*swim*Math.sin(P.ts*.3)+P.cs.a;
+    // the whole prawn: slide, turn, rock about its long axis, lift a little
+    qr.setFromAxisAngle(Y,P.yaw.a+.02*Math.sin(t*.9+P.ph));R.makeRotationFromQuaternion(qr);
+    Wm.copy(P.W);Wm.elements[12]=Wm.elements[13]=Wm.elements[14]=0;Wm.premultiply(R);
+    v3.copy(P.back).multiplyScalar(1);qr.setFromAxisAngle(v3,P.roll.a+.025*Math.sin(t*1.7+P.ph2));R.makeRotationFromQuaternion(qr);Wm.premultiply(R);
+    Wm.elements[12]=P.home.x+P.ox.a;Wm.elements[13]=P.home.y+P.hop.a+.08*Math.sin(t*2.3+P.ph3);Wm.elements[14]=P.home.z+P.oz.a;
     for(const i of order){const o=info[i];let a=0,ax=o.ax;
       if(o.chain>0){a=-FLEX[o.chain-1]*curl;ax=Z}
-      else if(o.kind==='W'){const f=t*2.4+o.id*1.3+(o.side<0?3.14:0)+P.ph;
-        a=[5*Math.sin(f),0,0,2*Math.cos(f),4*Math.cos(f),3*Math.sin(f-.8),4*Math.sin(2*f)][o.bi]*D*(.15+.85*legs)}
-      else if(o.kind==='M')a=[2,0,0,1.5,2,2,1][o.bi]*D*Math.sin(t*1.9+P.ph2-o.bi*.4+o.side)
+      else if(o.kind==='W'){const f=P.tl+o.id*1.3+(o.side<0?3.14:0);
+        a=[11*Math.sin(f),0,0,4*Math.cos(f),9*Math.cos(f),6*Math.sin(f-.8),8*Math.sin(2*f)][o.bi]*D*legs}
+      else if(o.kind==='M')a=[4,0,0,3,4,4,2][o.bi]*D*Math.sin(P.tl*.8-o.bi*.4+o.side)
       else if(o.kind==='A'){
-        if(o.id===2)a=o.bi<2?0:(.7+(o.bi-2)*.3)*D*Math.sin(t*1.2-(o.bi-2)*.7+P.ph3+o.side);
-        else a=(o.bi===0?1.5:3.5)*D*Math.sin(t*1.6+P.ph+o.bi+o.side)}
-      else if(o.kind[0]==='P'){const k=+o.kind[1],f=t*6.5-k*1.0+P.ph2;
-        a=(o.bi===0?9:4)*D*Math.sin(f-.9*o.bi)*(.08+.92*swim)}
+        if(o.id===2)a=o.bi<2?0:(1.6+(o.bi-2)*.7)*D*(1+e)*Math.sin(P.ta-(o.bi-2)*.7+o.side);
+        else a=(o.bi===0?3:8)*D*Math.sin(P.ta*1.4+o.bi+o.side)}
+      else if(o.kind[0]==='P'){const k=+o.kind[1],f=P.ts-k*1.0;
+        a=(o.bi===0?20:9)*D*Math.sin(f-.9*o.bi)*swim}
       qa.setFromAxisAngle(ax,a);
       if(P.q[i])ql.copy(P.q[i]).multiply(qa);else ql.copy(qa);
       L.compose(o.t,ql,one);
-      const pi=parent[i];P.M[i].multiplyMatrices(pi<0?P.W:P.M[pi],L);
+      const pi=parent[i];P.M[i].multiplyMatrices(pi<0?Wm:P.M[pi],L);
       if(o.im)o.im.setMatrixAt(p,P.M[i])}}
   for(const o of info)if(o.im)o.im.instanceMatrix.needsUpdate=true;
 }
+const stir=(t,w,ph)=>{const s=Math.sin(t*w+ph)*.5+Math.sin(t*w*.37+ph*1.7)*.5;return s>0?Math.min(1,s*2.2):0};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let last=0,T=0;window.__adv=s=>{T+=s;pose(T);dirty=true};
+let last=0,T=0;window.__adv=s=>{for(let i=0;i<Math.round(s/.033);i++){T+=.033;pose(T,.033)}dirty=true};
+window.__state=()=>rig.prawns.map(P=>[P.home.x+P.ox.a,P.home.y+P.hop.a,P.home.z+P.oz.a]);
 const tick=now=>{requestAnimationFrame(tick);
-  if(rig&&!reduce&&now-last>30){T+=Math.min(.1,(now-last)/1000);last=now;pose(T);dirty=true}   // ~30 frames a second is plenty for slow motion
+  if(rig&&!reduce&&now-last>24){const h=Math.min(.1,(now-last)/1000);T+=h;last=now;pose(T,h);dirty=true}
   if(dirty){dirty=false;r.render(scene,cam)}};
 requestAnimationFrame(tick);
 }
