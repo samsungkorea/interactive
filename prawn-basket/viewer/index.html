@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>소쿠리에 담긴 보리새우</title>
-<meta name="claude:search" content="커다란 빨간 소쿠리에 보리새우 여러 마리가 수북이 담긴 3D 장면. 몸통은 물리 시뮬레이션으로 쌓았고 다리와 더듬이는 중력으로 늘어진 자세다. 위에서 내려다보는 고정 시점이고, 살아 있는 새우처럼 다리와 헤엄다리, 더듬이가 꿈틀거리고 가끔 꼬리를 튕기며 자리를 조금씩 바꾼다.">
+<meta name="claude:search" content="커다란 빨간 소쿠리에 보리새우 여러 마리가 수북이 담긴 3D 장면. 몸통은 물리 시뮬레이션으로 쌓았고 다리와 더듬이는 중력으로 늘어진 자세다. 위에서 내려다보는 고정 시점이고, 살아 있는 새우처럼 다리와 헤엄다리, 더듬이가 물리 계산으로 서로 밀고 쌓이며, 가끔 꼬리를 튕겨 자리를 바꾸지만 소쿠리 밖으로는 나가지 못한다.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f2f0,#151312);--ink:light-dark(#1b1614,#efe9e4);--mute:light-dark(#71665f,#a39890)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -47,96 +47,217 @@ new ResizeObserver(fit).observe(box);
 const gl=new THREE.GLTFLoader(),get=u=>new Promise((ok,no)=>gl.load(u,ok,undefined,no));
 let got=0;const step=()=>{load.textContent=`모델 불러오는 중… ${++got}/3`};
 const D=Math.PI/180,FLEX=[8,16,24,28,30,28,26].map(x=>x*D),CHAIN=['Body','Seg1','Seg2','Seg3','Seg4','Seg5','Seg6','Tail'];
-let rig=null;
-Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),fetch('pile.json').then(x=>x.json()).then(j=>(step(),j))]).then(([pg,bg,pile])=>{
+let rig=null,rnd=Math.random;
+Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),fetch('scene.json').then(x=>x.json()).then(j=>(step(),j))]).then(([pg,bg,S])=>{
   scene.add(bg.scene);
   bg.scene.traverse(o=>{if(o.material){o.material.envMapIntensity=.35;o.castShadow=o.receiveShadow=true}});
   const src={};pg.scene.traverse(o=>{if(o.isMesh)src[o.name]=o});
-  const N=pile.prawns.length,n=pile.nodes.length;
-  // nodes in parent-before-child order
-  const order=[],seen=new Uint8Array(n),visit=i=>{if(seen[i])return;const p=pile.parent[i];if(p>=0)visit(p);seen[i]=1;order.push(i)};
+  const N=S.prawns.length,n=S.nodes.length;
+  const order=[],seen=new Uint8Array(n),visit=i=>{if(seen[i])return;const p=S.parent[i];if(p>=0)visit(p);seen[i]=1;order.push(i)};
   for(let i=0;i<n;i++)visit(i);
-  const info=pile.nodes.map((name,i)=>{const k=name.split('_'),limb=k[0]==='L';
-    const o=src[name];let im=null;
-    if(o){if(o.material.map)o.material.map.anisotropy=4;o.material.side=THREE.DoubleSide;o.material.shadowSide=THREE.DoubleSide;o.material.envMapIntensity=.55;o.material.roughness=.38; // wet shell
-      
+  const limbOf=new Int16Array(n).fill(-1);S.limb.forEach((ni,k)=>limbOf[ni]=k);
+  const info=S.nodes.map((name,i)=>{const k=name.split('_'),limb=k[0]==='L',o=src[name];let im=null;
+    if(o){if(o.material.map)o.material.map.anisotropy=4;o.material.side=THREE.DoubleSide;o.material.shadowSide=THREE.DoubleSide;o.material.envMapIntensity=.55;o.material.roughness=.38;
       im=new THREE.InstancedMesh(o.geometry,o.material,N);im.frustumCulled=false;im.castShadow=im.receiveShadow=true;scene.add(im)}
-    const side=limb?+k[3]:0,lean=12*D;
-    return{im,t:new THREE.Vector3(pile.t[i*3],pile.t[i*3+1],pile.t[i*3+2]),chain:CHAIN.indexOf(name),
+    const side=limb?+k[3]:0,lean=12*D,li=limbOf[i];
+    return{im,t:new THREE.Vector3(S.t[i*3],S.t[i*3+1],S.t[i*3+2]),chain:CHAIN.indexOf(name),li,
+      tip:li<0?null:new THREE.Vector3(S.tips[li*4],S.tips[li*4+1],S.tips[li*4+2]),tr:li<0?0:S.tips[li*4+3],
       kind:limb?k[1]:'',id:limb?+k[2]:0,side,bi:limb?+k[4]:0,
       ax:limb&&k[1]==='W'?new THREE.Vector3(0,side*Math.sin(lean),Math.cos(lean)):new THREE.Vector3(0,0,1)}});
-  const rnd=(()=>{let s=12345;return()=>(s=(s*16807)%2147483647)/2147483647})();
-  const prawns=pile.prawns.map(p=>{const a=p.w,W=new THREE.Matrix4().set(a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9],a[10],a[11],0,0,0,1);
-    const q=pile.nodes.map((_,i)=>p.q[i]?new THREE.Quaternion(...p.q[i]):null);
-    return{W,curl:p.curl,q,ph:rnd()*6.283,ph2:rnd()*6.283,ph3:rnd()*6.283,rate:.8+rnd()*.5,M:pile.nodes.map(()=>new THREE.Matrix4())}});
-  const ys=prawns.map(P=>P.W.elements[13]),y0=Math.min(...ys),y1=Math.max(...ys);prawns.forEach(P=>P.free=.25+.75*(P.W.elements[13]-y0)/(y1-y0||1));
-  rig={order,info,prawns,parent:pile.parent};
-  pose(0,0);fit();load.remove();
-}).catch(()=>{load.textContent='모델을 불러오지 못했습니다'});
+  const poses=S.poses.map(a=>S.limb.map((_,k)=>new THREE.Quaternion(a[k*4],a[k*4+1],a[k*4+2],a[k*4+3])));
+  rig={order,info,parent:S.parent,poses,rolls:S.rolls,bowl:S.bowl,sph:S.spheres,chainIdx:CHAIN.map(c=>S.nodes.indexOf(c)),n};
+  init(S);fit();load.remove();
+}).catch(e=>{console.error(e);load.textContent='모델을 불러오지 못했습니다'});
 
-const Z=new THREE.Vector3(0,0,1),Y=new THREE.Vector3(0,1,0),X=new THREE.Vector3(1,0,0),one=new THREE.Vector3(1,1,1);
-const qa=new THREE.Quaternion(),ql=new THREE.Quaternion(),qr=new THREE.Quaternion(),L=new THREE.Matrix4(),R=new THREE.Matrix4(),Wm=new THREE.Matrix4(),v3=new THREE.Vector3();
-const sp=()=>({a:0,v:0,t:0}),stepS=(s,k,z,h)=>{s.v+=(k*(s.t-s.a)-2*Math.sqrt(k)*z*s.v)*h;s.a+=s.v*h};
-const REACH=3.5;   // how far (cm) a prawn may wander from where it settled: the pile shuffles but stays in the basket
-let rnd=Math.random;
-function life(P){ // per-prawn state that makes it look alive
-  P.home=new THREE.Vector3().setFromMatrixPosition(P.W);P.back=new THREE.Vector3(1,0,0).transformDirection(P.W);P.back.y=0;P.back.normalize();
-  P.ox=sp();P.oz=sp();P.yaw=sp();P.roll=sp();P.hop=sp();P.cs=sp();P.ex=0;P.next=1+rnd()*6;P.flex=0;P.tl=rnd()*10;P.ts=rnd()*10;P.ta=rnd()*10}
-function kick(P,str,all){ // a tail flick: the belly snaps shut, the prawn jerks tail-first and its neighbours get jostled
-  P.flex=.07+.05*str;P.cs.t=.35+.5*str;P.ex=Math.min(1.6,P.ex+.6+str);
-  const d=(.8+2.4*str)*(rnd()<.8?1:-1),ang=(rnd()-.5)*1.2,c=Math.cos(ang),s=Math.sin(ang);
-  let tx=P.ox.t+(P.back.x*c-P.back.z*s)*d,tz=P.oz.t+(P.back.x*s+P.back.z*c)*d;const m=Math.hypot(tx,tz);
-  if(m>REACH){tx*=REACH/m;tz*=REACH/m}
-  {const hr=Math.hypot(P.home.x,P.home.z),nx=P.home.x+tx,nz=P.home.z+tz,nr=Math.hypot(nx,nz);if(nr>hr+.3){const k=(hr+.3)/nr;tx=nx*k-P.home.x;tz=nz*k-P.home.z}} // never further out toward the wall than where it settled
-  P.ox.t=tx;P.oz.t=tz;P.yaw.t=Math.max(-.35,Math.min(.35,P.yaw.t+(rnd()-.5)*.5*str));
-  P.roll.v+=(rnd()-.5)*3*str;P.hop.v+=(10+26*str)*P.free;
-  if(all)for(const Q of all){if(Q===P)continue;const dx=Q.home.x+Q.ox.a-P.home.x-P.ox.a,dz=Q.home.z+Q.oz.a-P.home.z-P.oz.a,dd=Math.hypot(dx,dz);
-    if(dd<9){const w=(1-dd/9)*str;Q.ox.v+=dx/(dd+.1)*9*w;Q.oz.v+=dz/(dd+.1)*9*w;Q.roll.v+=(rnd()-.5)*2*w;Q.ex=Math.min(1.6,Q.ex+.5*w);if(rnd()<.35*w)Q.next=Math.min(Q.next,.12+rnd()*.3)}}}
-window.__kick=i=>kick(rig.prawns[i],1,rig.prawns);
-function pose(T,h){
-  const{order,info,prawns,parent}=rig;
-  for(let p=0;p<prawns.length;p++){const P=prawns[p];
-    if(!P.home){life(P)}
-    if(h>0){
-      P.next-=h;if(P.next<0){const big=rnd()<.25;kick(P,big?.7+rnd()*.3:.15+rnd()*.35,prawns);P.next=(big?3:1.2)+rnd()*5}
-      if(P.flex>0){P.flex-=h;if(P.flex<=0)P.cs.t=0}
-      const n=Math.max(1,Math.ceil(h/.008)),q=h/n;
-      for(let i=0;i<n;i++){stepS(P.ox,70,.8,q);stepS(P.oz,70,.8,q);stepS(P.yaw,60,.8,q);stepS(P.roll,90,.45,q);stepS(P.cs,P.flex>0?1800:260,.55,q);
-        P.hop.v+=(-120*P.hop.a-14*P.hop.v)*q-(P.hop.a>0?160*q:0);P.hop.a+=P.hop.v*q;if(P.hop.a<0){P.hop.a=0;P.hop.v=0}}
-      {const hr=Math.hypot(P.home.x,P.home.z)+.8,nx=P.home.x+P.ox.a,nz=P.home.z+P.oz.a,nr=Math.hypot(nx,nz);if(nr>hr){P.ox.a=nx*hr/nr-P.home.x;P.oz.a=nz*hr/nr-P.home.z;P.ox.v*=.3;P.oz.v*=.3}}
-      P.ex*=Math.exp(-h/1.1);
-      const e=P.ex;P.tl+=h*P.rate*(3.2+5*e);P.ts+=h*P.rate*(7+6*e);P.ta+=h*P.rate*(1.6+3*e);
-    }
-    const t=T*P.rate,e=P.ex,legs=Math.min(1,.35+.65*stir(t,.5,P.ph)+e),swim=Math.min(1,.2+.8*stir(t,.7,P.ph2)+e);
-    const curl=P.curl+.02*Math.sin(t*1.1+P.ph3)+.03*swim*Math.sin(P.ts*.3)+P.cs.a;
-    // the whole prawn: slide, turn, rock about its long axis, lift a little
-    qr.setFromAxisAngle(Y,P.yaw.a+.02*Math.sin(t*.9+P.ph));R.makeRotationFromQuaternion(qr);
-    Wm.copy(P.W);Wm.elements[12]=Wm.elements[13]=Wm.elements[14]=0;Wm.premultiply(R);
-    v3.copy(P.back).multiplyScalar(1);qr.setFromAxisAngle(v3,P.roll.a+.025*Math.sin(t*1.7+P.ph2));R.makeRotationFromQuaternion(qr);Wm.premultiply(R);
-    Wm.elements[12]=P.home.x+P.ox.a;Wm.elements[13]=P.home.y+P.hop.a+.08*Math.sin(t*2.3+P.ph3);Wm.elements[14]=P.home.z+P.oz.a;
-    for(const i of order){const o=info[i];let a=0,ax=o.ax;
-      if(o.chain>0){a=-FLEX[o.chain-1]*curl;ax=Z}
-      else if(o.kind==='W'){const f=P.tl+o.id*1.3+(o.side<0?3.14:0);
-        a=[11*Math.sin(f),0,0,4*Math.cos(f),9*Math.cos(f),6*Math.sin(f-.8),8*Math.sin(2*f)][o.bi]*D*legs}
-      else if(o.kind==='M')a=[4,0,0,3,4,4,2][o.bi]*D*Math.sin(P.tl*.8-o.bi*.4+o.side)
-      else if(o.kind==='A'){
-        if(o.id===2)a=o.bi<2?0:(1.6+(o.bi-2)*.7)*D*(1+e)*Math.sin(P.ta-(o.bi-2)*.7+o.side);
-        else a=(o.bi===0?3:8)*D*Math.sin(P.ta*1.4+o.bi+o.side)}
-      else if(o.kind[0]==='P'){const k=+o.kind[1],f=P.ts-k*1.0;
-        a=(o.bi===0?20:9)*D*Math.sin(f-.9*o.bi)*swim}
-      qa.setFromAxisAngle(ax,a);
-      if(P.q[i])ql.copy(P.q[i]).multiply(qa);else ql.copy(qa);
-      L.compose(o.t,ql,one);
-      const pi=parent[i];P.M[i].multiplyMatrices(pi<0?Wm:P.M[pi],L);
-      if(o.im)o.im.setMatrixAt(p,P.M[i])}}
-  for(const o of info)if(o.im)o.im.instanceMatrix.needsUpdate=true;
-}
+// ---------------------------------------------------------------- physics
+// Rigid bodies solved on positions (XPBD): each prawn has a position, an orientation, mass and inertia,
+// and is covered by spheres. Per step: move under gravity, find contacts (sphere-sphere between prawns,
+// sphere-basket), push every contact apart using the bodies' true mass and rotational inertia, derive
+// velocities, then make sure contacts did not add separation speed. The basket's inside is a convex
+// region bounded by lines in the (radius, height) plane; as the last act of every step each body is
+// moved back inside it as a whole, so no step can end with a prawn through the basket.
+const G=981,H=1/120,ITER=3,MU=.6;
+let NP=0,NS=0,px,py,pz,pr,prb,pm,own,sortIx,P=[];
+const lx=[],ly=[],lz=[];
+const cm=CHAIN.map(()=>new THREE.Matrix4()),tmpM=new THREE.Matrix4(),tmpQ=new THREE.Quaternion(),tv=new THREE.Vector3(),one=new THREE.Vector3(1,1,1),Z=new THREE.Vector3(0,0,1);
+function chainMats(curl){
+  const{info,chainIdx}=rig;
+  for(let j=0;j<CHAIN.length;j++){tmpQ.setFromAxisAngle(Z,j?-FLEX[j-1]*curl:0);tmpM.compose(info[chainIdx[j]].t,tmpQ,one);
+    if(j)cm[j].multiplyMatrices(cm[j-1],tmpM);else cm[j].copy(tmpM)}}
+function restShape(p){ // sphere centres in the prawn frame for the current curl
+  chainMats(p.curlNow);
+  for(let k=0;k<NS;k++){const s=rig.sph[k];tv.set(s[1],s[2],s[3]).applyMatrix4(cm[s[0]]);lx[k]=tv.x;ly[k]=tv.y;lz[k]=tv.z}}
+function bowl(x,y,z,out){ // >0 = outside; out = outward normal
+  const rho=Math.hypot(x,z),B=rig.bowl;let best=-1e9,bi=0;
+  for(let i=0;i<B.length;i++){const s=B[i][0]*rho+B[i][1]*y-B[i][2];if(s>best){best=s;bi=i}}
+  const ir=rho>1e-6?1/rho:0;out.x=B[bi][0]*x*ir;out.y=B[bi][1];out.z=B[bi][0]*z*ir;return best}
+const nrm=new THREE.Vector3(),Rm=new THREE.Matrix4();
+function place(p){ // world positions of p's spheres from its position and orientation
+  Rm.makeRotationFromQuaternion(p.q);const e=Rm.elements,b=p.i*NS,L=p.loc;
+  for(let k=0;k<NS;k++){const u=L[k*3],v=L[k*3+1],w=L[k*3+2];px[b+k]=p.c.x+e[0]*u+e[4]*v+e[8]*w;py[b+k]=p.c.y+e[1]*u+e[5]*v+e[9]*w;pz[b+k]=p.c.z+e[2]*u+e[6]*v+e[10]*w}}
+function setShape(p){restShape(p);for(let k=0;k<NS;k++){p.loc[k*3]=lx[k]-p.c0x;p.loc[k*3+1]=ly[k]-p.c0y;p.loc[k*3+2]=lz[k]-p.c0z}}
+function init(S){
+  NS=S.spheres.length;NP=NS*S.prawns.length;
+  [px,py,pz,pr,prb]=Array.from({length:5},()=>new Float32Array(NP));pm=new Float32Array(NS);own=new Int16Array(NP);sortIx=new Int32Array(NP);
+  for(let k=0;k<NS;k++)pm[k]=S.spheres[k][4]**3;
+  S.prawns.forEach((d,i)=>{const a=d.w,W=new THREE.Matrix4().set(a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9],a[10],a[11],0,0,0,1);
+    const p={i,base:d.curl,curlNow:d.curl,q:new THREE.Quaternion().setFromRotationMatrix(W),c:new THREE.Vector3(),v:new THREE.Vector3(),w:new THREE.Vector3(),
+      c1:new THREE.Vector3(),q1:new THREE.Quaternion(),loc:new Float32Array(NS*3),W:new THREE.Matrix4(),M:Array.from({length:rig.n},()=>new THREE.Matrix4()),
+      cs:{a:0,v:0,t:0},flex:0,ex:0,next:2+rnd()*8,tl:rnd()*10,ts:rnd()*10,ta:rnd()*10,ph:rnd()*6.283,ph2:rnd()*6.283,ph3:rnd()*6.283,rate:.8+rnd()*.5,
+      still:0,asleep:false,nap:rnd()*3,rc:1,rs:0,speed:0,R:new Float32Array(16),rd:true};
+    // centre of mass and inertia (body frame) from the spheres
+    restShape(p);let sm=0,cx=0,cy=0,cz=0;for(let k=0;k<NS;k++){const m=pm[k];sm+=m;cx+=lx[k]*m;cy+=ly[k]*m;cz+=lz[k]*m}
+    p.c0x=cx/sm;p.c0y=cy/sm;p.c0z=cz/sm;p.im=1/sm;setShape(p);
+    const I=new THREE.Matrix3().set(0,0,0,0,0,0,0,0,0).elements;
+    for(let k=0;k<NS;k++){const m=pm[k],x=p.loc[k*3],y=p.loc[k*3+1],z=p.loc[k*3+2],s=.4*m*S.spheres[k][4]**2;
+      I[0]+=m*(y*y+z*z)+s;I[4]+=m*(x*x+z*z)+s;I[8]+=m*(x*x+y*y)+s;I[1]-=m*x*y;I[3]-=m*x*y;I[2]-=m*x*z;I[6]-=m*x*z;I[5]-=m*y*z;I[7]-=m*y*z}
+    p.Ii=new THREE.Matrix3().fromArray(I).invert();
+    p.c.set(p.c0x,p.c0y,p.c0z).applyMatrix4(W);
+    for(let k=0;k<NS;k++){pr[i*NS+k]=S.spheres[k][4];prb[i*NS+k]=S.spheres[k][5];own[i*NS+k]=i}
+    place(p);P.push(p)});
+  for(let j=0;j<NP;j++)sortIx[j]=j;
+  for(let i=0;i<360;i++)substep(false);      // settle onto the sphere shapes before the first frame
+  render(0,0)}
+// apply I^-1 (world) to a vector: rotate into the body, multiply, rotate back
+const qc=new THREE.Quaternion(),a3=new THREE.Vector3(),b3=new THREE.Vector3(),c3=new THREE.Vector3(),d3=new THREE.Vector3(),e3=new THREE.Vector3(),dq=new THREE.Quaternion();
+function Iinv(p,vec,out){qc.copy(p.q).conjugate();return out.copy(vec).applyQuaternion(qc).applyMatrix3(p.Ii).applyQuaternion(p.q)}
+function genW(p,rx,ry,rz,n){if(!p||p.asleep)return 0;a3.set(ry*n.z-rz*n.y,rz*n.x-rx*n.z,rx*n.y-ry*n.x);Iinv(p,a3,b3);return p.im+a3.dot(b3)}
+function push(p,rx,ry,rz,ix,iy,iz){ // positional impulse (ix,iy,iz) at offset r from the centre
+  if(!p||p.asleep)return;p.c.x+=ix*p.im;p.c.y+=iy*p.im;p.c.z+=iz*p.im;
+  a3.set(ry*iz-rz*iy,rz*ix-rx*iz,rx*iy-ry*ix);Iinv(p,a3,b3);
+  dq.set(b3.x,b3.y,b3.z,0).multiply(p.q);p.q.x+=.5*dq.x;p.q.y+=.5*dq.y;p.q.z+=.5*dq.z;p.q.w+=.5*dq.w;p.q.normalize();p.rd=true}
+function upd(j){ // current world position of sphere j (bodies move during the solve)
+  const p=P[own[j]];if(p.asleep)return;if(p.rd){Rm.makeRotationFromQuaternion(p.q);p.R.set(Rm.elements);p.rd=false}
+  const e=p.R,k=(j-p.i*NS)*3,L=p.loc,u=L[k],w1=L[k+1],w2=L[k+2];px[j]=p.c.x+e[0]*u+e[4]*w1+e[8]*w2;py[j]=p.c.y+e[1]*u+e[5]*w1+e[9]*w2;pz[j]=p.c.z+e[2]*u+e[6]*w1+e[10]*w2}
+function pointVel(p,rx,ry,rz,out){return out.set(p.v.x+p.w.y*rz-p.w.z*ry,p.v.y+p.w.z*rx-p.w.x*rz,p.v.z+p.w.x*ry-p.w.y*rx)}
+const CT=[];let nC=0;const n3=new THREE.Vector3(),va=new THREE.Vector3(),vb=new THREE.Vector3(),pa=new THREE.Vector3(),pb=new THREE.Vector3();
+function addC(a,ka,b,kb){const C=CT[nC]||(CT[nC]=new Float64Array(5));nC++;C[0]=a;C[1]=ka;C[2]=b;C[3]=kb;C[4]=0}
+function prevPoint(p,k,out){ // where sphere k of p was at the start of the step
+  out.set(p.loc[k*3],p.loc[k*3+1],p.loc[k*3+2]).applyQuaternion(p.q1).add(p.c1);return out}
+function substep(alive){
+  for(const p of P){
+    if(alive){
+      p.next-=H;if(p.next<0){const big=rnd()<.2;kick(p,big?.6+rnd()*.4:.12+rnd()*.3);p.next=(big?4:2.5)+rnd()*9}
+      if(p.flex>0){p.flex-=H;if(p.flex<=0)p.cs.t=0}
+      const s=p.cs,k=p.flex>0?900:200;s.v+=(k*(s.t-s.a)-2*Math.sqrt(k)*.6*s.v)*H;s.a+=s.v*H;
+      p.ex*=Math.exp(-H/1.1);
+      if(Math.abs(p.base+s.a-p.curlNow)>1e-4){p.curlNow=p.base+s.a;if(!p.asleep)setShape(p)}
+      if(p.asleep){p.nap-=H;if(p.nap<0||p.ex>.05){p.asleep=false;p.still=0;setShape(p)}}}
+    p.c1.copy(p.c);p.q1.copy(p.q);
+    if(p.asleep){p.v.set(0,0,0);p.w.set(0,0,0);continue}
+    p.v.y-=G*H;p.c.addScaledVector(p.v,H);
+    dq.set(p.w.x,p.w.y,p.w.z,0).multiply(p.q);p.q.x+=.5*H*dq.x;p.q.y+=.5*H*dq.y;p.q.z+=.5*H*dq.z;p.q.w+=.5*H*dq.w;p.q.normalize();place(p)}
+  // contacts: [a, ka, b, kb(-1 = basket), normal speed before solving]
+  nC=0;
+  for(let a=1;a<NP;a++){const v=sortIx[a];let c=a-1;while(c>=0&&px[sortIx[c]]>px[v]){sortIx[c+1]=sortIx[c];c--}sortIx[c+1]=v}
+  for(let a=0;a<NP;a++){const i=sortIx[a],pi=P[own[i]];
+    for(let c=a+1;c<NP;c++){const j=sortIx[c],dx=px[j]-px[i];if(dx>pr[i]+1.5)break;if(own[j]===own[i])continue;
+      const rr=pr[i]+pr[j]+.02;if(dx>rr)continue;const dy=py[j]-py[i],dz=pz[j]-pz[i];if(dx*dx+dy*dy+dz*dz>=rr*rr)continue;
+      const pj=P[own[j]];if(pi.asleep&&pj.asleep)continue;
+      if(pi.asleep||pj.asleep){const mover=pi.asleep?pj:pi,sl=pi.asleep?pi:pj;if(mover.speed>6||mover.ex>.3){sl.asleep=false;sl.still=0;setShape(sl)}}
+      addC(i,i-pi.i*NS,j,j-pj.i*NS)}}
+  for(const p of P){if(p.asleep)continue;const b=p.i*NS;for(let k=0;k<NS;k++){const j=b+k;if(bowl(px[j],py[j],pz[j],nrm)+prb[j]>-.02)addC(j,k,-1,-1)}}
+  for(let it=0;it<ITER;it++)for(let q=0;q<nC;q++){const C=CT[q],i=C[0],A=P[own[i]];
+    upd(i);
+    if(C[2]<0){ // basket
+      const s=bowl(px[i],py[i],pz[i],n3)+prb[i];if(s<=0||A.asleep)continue;
+      const rx=px[i]-A.c.x,ry=py[i]-A.c.y,rz=pz[i]-A.c.z;
+      if(it===0){pointVel(A,rx,ry,rz,va);C[4]=-va.dot(n3)}
+      const w=genW(A,rx,ry,rz,n3),l=s/w;push(A,rx,ry,rz,-n3.x*l,-n3.y*l,-n3.z*l);upd(i);
+      // static friction: undo sliding along the surface this step, up to MU times the normal push
+      pa.set(px[i],py[i],pz[i]);prevPoint(A,C[1],pb);pa.sub(pb);pa.addScaledVector(n3,-pa.dot(n3));const tl=pa.length();
+      if(tl>1e-6){pa.multiplyScalar(1/tl);const r2x=px[i]-A.c.x,r2y=py[i]-A.c.y,r2z=pz[i]-A.c.z,wt=genW(A,r2x,r2y,r2z,pa),lt=Math.min(tl/wt,MU*l);push(A,r2x,r2y,r2z,-pa.x*lt,-pa.y*lt,-pa.z*lt)}
+    }else{const j=C[2],B=P[own[j]];upd(j);
+      let dx=px[j]-px[i],dy=py[j]-py[i],dz=pz[j]-pz[i];const d=Math.sqrt(dx*dx+dy*dy+dz*dz),s=pr[i]+pr[j]-d;if(s<=0||d<1e-6)continue;
+      n3.set(dx/d,dy/d,dz/d);
+      let rax=px[i]-A.c.x,ray=py[i]-A.c.y,raz=pz[i]-A.c.z,rbx=px[j]-B.c.x,rby=py[j]-B.c.y,rbz=pz[j]-B.c.z;
+      if(it===0){pointVel(A,rax,ray,raz,va);pointVel(B,rbx,rby,rbz,vb);C[4]=vb.sub(va).dot(n3)}
+      const wa=genW(A,rax,ray,raz,n3),wb=genW(B,rbx,rby,rbz,n3);if(wa+wb<1e-9)continue;const l=s/(wa+wb);
+      push(A,rax,ray,raz,-n3.x*l,-n3.y*l,-n3.z*l);push(B,rbx,rby,rbz,n3.x*l,n3.y*l,n3.z*l);upd(i);upd(j);
+      pa.set(px[i],py[i],pz[i]);prevPoint(A,C[1],pb);pa.sub(pb);pb.set(px[j],py[j],pz[j]);prevPoint(B,C[3],va);pb.sub(va);pb.sub(pa); // B's motion relative to A
+      pb.addScaledVector(n3,-pb.dot(n3));const tl=pb.length();
+      if(tl>1e-6){pb.multiplyScalar(1/tl);rax=px[i]-A.c.x;ray=py[i]-A.c.y;raz=pz[i]-A.c.z;rbx=px[j]-B.c.x;rby=py[j]-B.c.y;rbz=pz[j]-B.c.z;
+        const wt=genW(A,rax,ray,raz,pb)+genW(B,rbx,rby,rbz,pb),lt=Math.min(tl/wt,MU*l),tx=pb.x*lt,ty=pb.y*lt,tz=pb.z*lt;
+        push(A,rax,ray,raz,tx,ty,tz);push(B,rbx,rby,rbz,-tx,-ty,-tz)}}}
+  // velocities from the change in position and orientation
+  for(const p of P){if(p.asleep)continue;place(p);
+    p.v.copy(p.c).sub(p.c1).multiplyScalar(1/H);
+    qc.copy(p.q1).conjugate();dq.copy(p.q).multiply(qc);const sg=dq.w<0?-2/H:2/H;p.w.set(dq.x*sg,dq.y*sg,dq.z*sg)}
+  // contacts must not leave bodies flying apart faster than they were before the solve (no pop, no bounce)
+  for(let q=0;q<nC;q++){const C=CT[q],i=C[0],A=P[own[i]];
+    if(C[2]<0){if(A.asleep)continue;bowl(px[i],py[i],pz[i],n3);const rx=px[i]-A.c.x,ry=py[i]-A.c.y,rz=pz[i]-A.c.z;
+      pointVel(A,rx,ry,rz,va);const vn=-va.dot(n3),ex=vn-Math.max(C[4],0);if(ex<=0)continue;
+      const w=genW(A,rx,ry,rz,n3),l=ex/w;velPush(A,rx,ry,rz,n3.x*l,n3.y*l,n3.z*l)}
+    else{const j=C[2],B=P[own[j]];n3.set(px[j]-px[i],py[j]-py[i],pz[j]-pz[i]).normalize();
+      const rax=px[i]-A.c.x,ray=py[i]-A.c.y,raz=pz[i]-A.c.z,rbx=px[j]-B.c.x,rby=py[j]-B.c.y,rbz=pz[j]-B.c.z;
+      pointVel(A,rax,ray,raz,va);pointVel(B,rbx,rby,rbz,vb);const vn=vb.sub(va).dot(n3),ex=vn-Math.max(C[4],0);if(ex<=0)continue;
+      const w=genW(A,rax,ray,raz,n3)+genW(B,rbx,rby,rbz,n3);if(w<1e-9)continue;const l=ex/w;
+      velPush(A,rax,ray,raz,n3.x*l,n3.y*l,n3.z*l);velPush(B,rbx,rby,rbz,-n3.x*l,-n3.y*l,-n3.z*l)}}
+  for(const p of P){if(p.asleep)continue;const b=p.i*NS;
+    // the guarantee: move the whole body back inside the basket
+    for(let pass=0;pass<4;pass++){let worst=0,wx=0,wy=0,wz=0;
+      for(let k=0;k<NS;k++){const j=b+k,s=bowl(px[j],py[j],pz[j],nrm)+prb[j];if(s>worst){worst=s;wx=nrm.x;wy=nrm.y;wz=nrm.z}}
+      if(worst<=0)break;worst+=1e-4;p.c.x-=wx*worst;p.c.y-=wy*worst;p.c.z-=wz*worst;place(p);
+      const vn=p.v.x*wx+p.v.y*wy+p.v.z*wz;if(vn>0){p.v.x-=wx*vn;p.v.y-=wy*vn;p.v.z-=wz*vn}}
+    p.v.multiplyScalar(.995);p.w.multiplyScalar(.985);
+    p.speed=p.v.length()+p.w.length()*4;
+    if(p.v.length()<2.5&&p.w.length()<.9&&p.ex<.05&&p.flex<=0){p.still+=H;if(p.still>.3){p.asleep=true;p.nap=2+rnd()*3}}else p.still=0}}
+function velPush(p,rx,ry,rz,ix,iy,iz){if(p.asleep)return;p.v.x+=ix*p.im;p.v.y+=iy*p.im;p.v.z+=iz*p.im;a3.set(ry*iz-rz*iy,rz*ix-rx*iz,rx*iy-ry*ix);Iinv(p,a3,b3);p.w.add(b3)}
+function kick(p,str){ // tail flick: the belly snaps shut and the body is thrown tail-first with a little spin
+  if(p.asleep){p.asleep=false;setShape(p)}p.still=0;p.flex=.08+.05*str;p.cs.t=.12+.4*str;p.ex=Math.min(1.6,p.ex+.6+str);
+  Rm.makeRotationFromQuaternion(p.q);const e=Rm.elements;let bx=e[0],bz=e[2];const bl=Math.hypot(bx,bz)||1;bx/=bl;bz/=bl;
+  const back=(10+34*str)*(rnd()<.8?1:-1);p.v.x+=bx*back;p.v.z+=bz*back;p.v.y+=14+58*str;
+  p.w.x+=(rnd()-.5)*6*str;p.w.y+=(rnd()-.5)*4*str;p.w.z+=(rnd()-.5)*6*str}
+
+// ---------------------------------------------------------------- drawing
+const qa=new THREE.Quaternion(),ql=new THREE.Quaternion(),L=new THREE.Matrix4(),o3=new THREE.Vector3(),p3=new THREE.Vector3(),t3=new THREE.Vector3(),u3=new THREE.Vector3(),Tq=new THREE.Matrix4();
 const stir=(t,w,ph)=>{const s=Math.sin(t*w+ph)*.5+Math.sin(t*w*.37+ph*1.7)*.5;return s>0?Math.min(1,s*2.2):0};
+let worstLimb=0,shifted=0;
+function render(T,h){
+  const{order,info,parent,poses,rolls}=rig;worstLimb=-9;
+  for(const p of P){
+    const e=p.ex;p.tl+=h*p.rate*(3.2+5*e);p.ts+=h*p.rate*(7+6*e);p.ta+=h*p.rate*(1.6+3*e);
+    const t=T*p.rate,legs=Math.min(1,.35+.65*stir(t,.5,p.ph)+e),swim=Math.min(1,.2+.8*stir(t,.7,p.ph2)+e);
+    // prawn frame: rest shape placed by the rigid fit
+    chainMats(p.curlNow+.012*Math.sin(t*1.1+p.ph3));
+    tv.set(-p.c0x,-p.c0y,-p.c0z);p.W.compose(p.c,p.q,one);tmpM.makeTranslation(tv.x,tv.y,tv.z);p.W.multiply(tmpM);
+    // which way is down for this prawn -> which relaxed limb pose
+    Rm.makeRotationFromQuaternion(p.q);const m=Rm.elements,gy=-m[1],gz=-m[9],k=Math.min(1,h*5||1);
+    p.rc+=(-gy-p.rc)*k;p.rs+=(gz-p.rs)*k;
+    let f=Math.atan2(p.rs,p.rc)/(2*Math.PI)*rolls;if(f<0)f+=rolls;const i0=Math.floor(f)%rolls,i1=(i0+1)%rolls,fw=f-Math.floor(f);
+    for(const i of order){const o=info[i];let a=0,ax=o.ax;
+      if(o.chain>=0){p.M[i].multiplyMatrices(p.W,cm[o.chain]);if(o.im)o.im.setMatrixAt(p.i,p.M[i]);continue}
+      if(o.kind==='W'){const f=p.tl+o.id*1.3+(o.side<0?3.14:0);
+        a=[11*Math.sin(f),0,0,4*Math.cos(f),9*Math.cos(f),6*Math.sin(f-.8),8*Math.sin(2*f)][o.bi]*D*legs}
+      else if(o.kind==='M')a=[4,0,0,3,4,4,2][o.bi]*D*Math.sin(p.tl*.8-o.bi*.4+o.side)
+      else if(o.kind==='A'){
+        if(o.id===2)a=o.bi<2?0:(1.6+(o.bi-2)*.7)*D*(1+e)*Math.sin(p.ta-(o.bi-2)*.7+o.side);
+        else a=(o.bi===0?3:8)*D*Math.sin(p.ta*1.4+o.bi+o.side)}
+      else if(o.kind[0]==='P'){const kk=+o.kind[1],f=p.ts-kk*1.0;a=(o.bi===0?20:9)*D*Math.sin(f-.9*o.bi)*swim}
+      qa.setFromAxisAngle(ax,a);ql.copy(poses[i0][o.li]).slerp(poses[i1][o.li],fw).multiply(qa);
+      L.compose(o.t,ql,one);const M=p.M[i];M.multiplyMatrices(p.M[parent[i]],L);
+      // a piece whose far end would poke through the basket is turned about its joint until it is inside
+      for(let pass=0;pass<8;pass++){p3.copy(o.tip).applyMatrix4(M);const s=bowl(p3.x,p3.y,p3.z,nrm)+o.tr;
+        if(s<=0)break;if(pass===7){M.elements[12]-=nrm.x*(s+.01);M.elements[13]-=nrm.y*(s+.01);M.elements[14]-=nrm.z*(s+.01);shifted++;
+          p3.copy(o.tip).applyMatrix4(M);worstLimb=Math.max(worstLimb,bowl(p3.x,p3.y,p3.z,nrm)+o.tr);break}
+        o3.setFromMatrixPosition(M);t3.copy(p3).sub(o3);const len=t3.length();if(len<1e-4)break;
+        u3.copy(p3).addScaledVector(nrm,-(s*1.3+.05)).sub(o3).normalize();t3.multiplyScalar(1/len);
+        qa.setFromUnitVectors(t3,u3);Tq.makeRotationFromQuaternion(qa);M.premultiply(Tq);
+        M.elements[12]=o3.x;M.elements[13]=o3.y;M.elements[14]=o3.z}
+      if(o.im)o.im.setMatrixAt(p.i,M)}}
+  for(const o of info)if(o.im)o.im.instanceMatrix.needsUpdate=true;dirty=true}
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let last=0,T=0;window.__adv=s=>{for(let i=0;i<Math.round(s/.033);i++){T+=.033;pose(T,.033)}dirty=true};
-window.__state=()=>rig.prawns.map(P=>[P.home.x+P.ox.a,P.home.y+P.hop.a,P.home.z+P.oz.a]);
+let last=0,T=0,acc=0;
+// test hooks: advance without drawing, and report the worst overshoot past the basket surface (cm, <=0 is inside)
+window.__run=(sec,opt={})=>{let wb=-1e9,wl=-9,top=0,moved=P.map(p=>p.c.clone());const n=Math.round(sec/H);
+  for(let i=0;i<n;i++){if(opt.storm&&i%12===0)kick(P[Math.floor(rnd()*P.length)],1);substep(true);T+=H;
+    for(let j=0;j<NP;j++){const s=bowl(px[j],py[j],pz[j],nrm)+prb[j];if(s>wb)wb=s;if(py[j]>top)top=py[j]}
+    if(i%4===0&&!opt.noRender){render(T,H*4);wl=Math.max(wl,worstLimb)}}
+  return{contacts:nC,bodyOvershoot:+wb.toFixed(4),limbOvershoot:+wl.toFixed(4),limbPiecesShifted:shifted,highest:+top.toFixed(2),awake:P.filter(p=>!p.asleep).length,
+    shift:moved.map((c,i)=>+c.distanceTo(P[i].c).toFixed(1))}};
 const tick=now=>{requestAnimationFrame(tick);
-  if(rig&&!reduce&&now-last>24){const h=Math.min(.1,(now-last)/1000);T+=h;last=now;pose(T,h);dirty=true}
+  if(rig&&P.length&&!reduce&&now-last>14){const h=Math.min(.05,(now-last)/1000);last=now;acc+=h;let n=0;
+    while(acc>=H&&n<5){substep(true);acc-=H;T+=H;n++}if(n===5)acc=0;render(T,h)}
   if(dirty){dirty=false;r.render(scene,cam)}};
 requestAnimationFrame(tick);
 }
