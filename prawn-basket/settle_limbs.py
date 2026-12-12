@@ -127,9 +127,10 @@ def fk(limb, th, base):
 
 
 t0 = time.time()
-result, stats = [], []
+result, stats, poses = [], [], []
 for bi, b in enumerate(bodies):
     world = dict(b["mats"])
+    quats = {}
     drop, left = [], 0.0
     for key, limb in limbs.items():
         th = {n: [0.0] * len(DOF[n]) for n in limb}
@@ -158,10 +159,32 @@ for bi, b in enumerate(bodies):
         left = max(left, pen)
         drop.append(E0 - E)
         world.update(mats)
+        for n in limb:
+            R = np.eye(3)
+            for t, (a, *_) in zip(th[n], DOF[n]):
+                R = R @ rot(a, t)
+            quats[n] = R
     result.append(world)
+    poses.append(quats)
     stats.append((np.mean(drop), left))
     print(f"prawn {bi:2d}  mean energy drop {np.mean(drop):.3f}  worst residual overlap^2 {left:.4f}  ({time.time() - t0:.0f}s)", flush=True)
 
-out = dict(nodes=names, prawns=[[round(float(v), 4) for n in names for v in w[n][:3, :].ravel()] for w in result])
+
+
+def quat(R):
+    w = np.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    if w < 1e-6:
+        return [1.0, 0.0, 0.0, 0.0]
+    return [(R[2, 1] - R[1, 2]) / (4 * w), (R[0, 2] - R[2, 0]) / (4 * w), (R[1, 0] - R[0, 1]) / (4 * w), w]
+
+
+# pile.json: the rig (names, parents, offsets) once, then per prawn its resting place, curl and
+# the relaxed rotation of every joint that moved; the viewer rebuilds the pose and animates it
+idx = {n: i for i, n in enumerate(names)}
+out = dict(nodes=names, parent=[idx.get(nodes[n]["pname"], -1) for n in names],
+           t=[round(float(v), 4) for n in names for v in nodes[n]["t"]], prawns=[])
+for b, q in zip(bodies, poses):
+    rq = {str(idx[n]): [round(float(v), 4) for v in quat(R)] for n, R in q.items() if not np.allclose(R, np.eye(3), atol=1e-4)}
+    out["prawns"].append(dict(w=[round(float(v), 4) for v in np.array(b["world"])[:3].ravel()], curl=round(b["curl"], 4), q=rq))
 json.dump(out, open(os.path.join(HERE, "pile.json"), "w"), separators=(",", ":"))
 print("wrote pile.json", os.path.getsize(os.path.join(HERE, "pile.json")))

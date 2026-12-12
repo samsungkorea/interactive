@@ -15,6 +15,8 @@ from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__))
 S = 0.04
 OUT = sys.argv[-1] if sys.argv[-1].endswith(".glb") else os.path.join(HERE, "kuruma_prawn_rig.glb")
+# PRAWN_BODY_RATIO < 1 writes a lighter body shell (used only for the many-prawn basket scene)
+BODY_RATIO = float(os.environ.get("PRAWN_BODY_RATIO", "1"))
 JOINT_PX = [240.0, 285.0, 327.0, 368.0, 408.0, 446.0, 492.0]   # body|s1|s2|..|s6|tail
 JX = [(p - 300) * S for p in JOINT_PX]
 CHAIN = ["Body", "Seg1", "Seg2", "Seg3", "Seg4", "Seg5", "Seg6", "Tail"]
@@ -328,7 +330,7 @@ parts["Body"].append(_sb)
 nodes = {}
 prev = None
 for n in CHAIN:
-    nodes[n] = make(n, parts[n], pivots[n], prev, 1.0)
+    nodes[n] = make(n, parts[n], pivots[n], prev, BODY_RATIO)
     prev = nodes[n]
 build_limbs(nodes)
 
