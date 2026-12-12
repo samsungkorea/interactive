@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>빨간 소쿠리 3D 모델</title>
+<meta name="claude:search" content="Blender로 만든 빨간 플라스틱 소쿠리(채반) 3D 모델 뷰어. 네모 구멍 격자, 말린 테두리, 바닥 살까지 실제 구멍이 뚫린 메시이며 드래그로 돌려 보고 뒤집어 바닥을 볼 수 있다.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f2f0,#151312);--ink:light-dark(#1b1614,#efe9e4);--mute:light-dark(#71665f,#a39890)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow:hidden}
+#v{position:fixed;inset:0;touch-action:none}
+canvas{display:block;outline:none}
+#ui{position:fixed;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;color:var(--mute);font-size:13px}
+#ui button{pointer-events:auto;font:inherit;color:var(--ink);background:light-dark(#fff,#262220);border:1px solid light-dark(#ddd6d1,#36302c);border-radius:8px;height:40px;padding:0 14px;cursor:pointer;transition:transform .12s}
+#ui button:active{transform:scale(.96)}
+#ui button:focus-visible{outline:2px solid #c8281c;outline-offset:2px}
+.btns{display:flex;gap:8px}
+@media(max-width:560px){#ui>span{display:none}#ui{justify-content:flex-end}}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
+</style>
+</head>
+<body>
+<div id="load">모델 불러오는 중…</div>
+<div id="v"></div>
+<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="flip" type="button">뒤집기</button><button id="reset" type="button">처음 시점</button></div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
+<script>
+{
+const box=document.getElementById('v'),load=document.getElementById('load');
+const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
+r.setPixelRatio(Math.min(devicePixelRatio,2));
+r.outputEncoding=THREE.sRGBEncoding;
+r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=.9;
+box.appendChild(r.domElement);
+const scene=new THREE.Scene();
+scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironment(),.04).texture;
+const cam=new THREE.PerspectiveCamera(30,1,.1,500);
+const key=new THREE.DirectionalLight(0xffffff,1.1);key.position.set(-6,14,10);scene.add(key);
+const ctl=new THREE.OrbitControls(cam,r.domElement);
+ctl.enableDamping=true;ctl.dampingFactor=.08;
+let home=null,model=null;
+const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()};
+new ResizeObserver(fit).observe(box);
+const reset=()=>{if(!home)return;cam.position.copy(home.pos);ctl.target.copy(home.tgt);ctl.update()};
+document.getElementById('reset').addEventListener('click',reset);
+// turning it over: a spring toward 0 or 180 degrees, so a second press mid-turn just reverses it
+const turn={a:0,v:0,t:0};
+document.getElementById('flip').addEventListener('click',()=>{turn.t=turn.t?0:Math.PI});
+new THREE.GLTFLoader().load('/_blob/a18e5708e8923bf3bda3aae6539b6115',g=>{
+  const m=g.scene,b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
+  m.position.sub(c);model=new THREE.Group();model.add(m);scene.add(model);
+  m.traverse(o=>{if(o.material)o.material.envMapIntensity=.5});
+  const d=Math.max(s.x,s.y,s.z)/(2*Math.tan(cam.fov*Math.PI/360))*(cam.aspect<1?1.5:.85);
+  cam.near=d/100;cam.far=d*20;cam.updateProjectionMatrix();
+  home={tgt:new THREE.Vector3(),pos:new THREE.Vector3(0,.42,1).normalize().multiplyScalar(d)};
+  ctl.minDistance=d*.12;ctl.maxDistance=d*4;
+  reset();load.remove();
+},e=>{load.textContent=e.total?`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`:`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`},
+()=>{load.textContent='모델을 불러오지 못했습니다'});
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let last=performance.now();
+const tick=now=>{
+  requestAnimationFrame(tick);
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(model){
+    if(reduce){turn.a=turn.t}else{const n=Math.max(1,Math.ceil(dt/.008)),h=dt/n;
+      for(let i=0;i<n;i++){turn.v+=(90*(turn.t-turn.a)-2*Math.sqrt(90)*.82*turn.v)*h;turn.a+=turn.v*h}}
+    model.rotation.x=turn.a;
+  }
+  ctl.update();r.render(scene,cam);
+};
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
