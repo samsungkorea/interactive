@@ -5,7 +5,7 @@
   "part": "peduncle",
   "side": 1,
   "parent": "Body",
-  "r_cm": 0.112
+  "r_cm": 0.1
  },
  {
   "node": "L_A_1_1_1",
@@ -29,7 +29,7 @@
   "part": "endopod",
   "side": 1,
   "parent": "Body",
-  "r_cm": 0.052
+  "r_cm": 0.032
  },
  {
   "node": "L_S_5_1_0",
@@ -37,7 +37,7 @@
   "part": "endopod",
   "side": 1,
   "parent": "Body",
-  "r_cm": 0.056
+  "r_cm": 0.044
  },
  {
   "node": "L_M_6_1_0",
@@ -45,7 +45,7 @@
   "part": "coxa",
   "side": 1,
   "parent": "Body",
-  "r_cm": 0.115
+  "r_cm": 0.102
  },
  {
   "node": "L_M_6_1_1",
@@ -53,7 +53,7 @@
   "part": "basis",
   "side": 1,
   "parent": "L_M_6_1_0",
-  "r_cm": 0.115
+  "r_cm": 0.102
  },
  {
   "node": "L_M_6_1_2",
@@ -61,7 +61,7 @@
   "part": "ischium",
   "side": 1,
   "parent": "L_M_6_1_1",
-  "r_cm": 0.126
+  "r_cm": 0.112
  },
  {
   "node": "L_M_6_1_3",
@@ -69,7 +69,7 @@
   "part": "merus",
   "side": 1,
   "parent": "L_M_6_1_2",
-  "r_cm": 0.13
+  "r_cm": 0.115
  },
  {
   "node": "L_M_6_1_4",
@@ -77,7 +77,7 @@
   "part": "carpus",
   "side": 1,
   "parent": "L_M_6_1_3",
-  "r_cm": 0.09
+  "r_cm": 0.08
  },
  {
   "node": "L_M_6_1_5",
@@ -85,7 +85,7 @@
   "part": "propodus",
   "side": 1,
   "parent": "L_M_6_1_4",
-  "r_cm": 0.076
+  "r_cm": 0.067
  },
  {
   "node": "L_M_6_1_6",
@@ -93,7 +93,7 @@
   "part": "dactylus",
   "side": 1,
   "parent": "L_M_6_1_5",
-  "r_cm": 0.054
+  "r_cm": 0.048
  },
  {
   "node": "L_W_11_1_0",
@@ -381,7 +381,7 @@
   "part": "protopod",
   "side": 1,
   "parent": "Seg1",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P1_21_1_1",
@@ -405,7 +405,7 @@
   "part": "protopod",
   "side": 1,
   "parent": "Seg2",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P2_22_1_1",
@@ -429,7 +429,7 @@
   "part": "protopod",
   "side": 1,
   "parent": "Seg3",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P3_23_1_1",
@@ -453,7 +453,7 @@
   "part": "protopod",
   "side": 1,
   "parent": "Seg4",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P4_24_1_1",
@@ -477,7 +477,7 @@
   "part": "protopod",
   "side": 1,
   "parent": "Seg5",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P5_25_1_1",
@@ -573,7 +573,7 @@
   "part": "peduncle",
   "side": -1,
   "parent": "Body",
-  "r_cm": 0.112
+  "r_cm": 0.1
  },
  {
   "node": "L_A_1_-1_1",
@@ -597,7 +597,7 @@
   "part": "endopod",
   "side": -1,
   "parent": "Body",
-  "r_cm": 0.052
+  "r_cm": 0.032
  },
  {
   "node": "L_S_5_-1_0",
@@ -605,7 +605,7 @@
   "part": "endopod",
   "side": -1,
   "parent": "Body",
-  "r_cm": 0.056
+  "r_cm": 0.044
  },
  {
   "node": "L_M_6_-1_0",
@@ -613,7 +613,7 @@
   "part": "coxa",
   "side": -1,
   "parent": "Body",
-  "r_cm": 0.115
+  "r_cm": 0.102
  },
  {
   "node": "L_M_6_-1_1",
@@ -621,7 +621,7 @@
   "part": "basis",
   "side": -1,
   "parent": "L_M_6_-1_0",
-  "r_cm": 0.115
+  "r_cm": 0.102
  },
  {
   "node": "L_M_6_-1_2",
@@ -629,7 +629,7 @@
   "part": "ischium",
   "side": -1,
   "parent": "L_M_6_-1_1",
-  "r_cm": 0.126
+  "r_cm": 0.112
  },
  {
   "node": "L_M_6_-1_3",
@@ -637,7 +637,7 @@
   "part": "merus",
   "side": -1,
   "parent": "L_M_6_-1_2",
-  "r_cm": 0.13
+  "r_cm": 0.115
  },
  {
   "node": "L_M_6_-1_4",
@@ -645,7 +645,7 @@
   "part": "carpus",
   "side": -1,
   "parent": "L_M_6_-1_3",
-  "r_cm": 0.09
+  "r_cm": 0.08
  },
  {
   "node": "L_M_6_-1_5",
@@ -653,7 +653,7 @@
   "part": "propodus",
   "side": -1,
   "parent": "L_M_6_-1_4",
-  "r_cm": 0.076
+  "r_cm": 0.067
  },
  {
   "node": "L_M_6_-1_6",
@@ -661,7 +661,7 @@
   "part": "dactylus",
   "side": -1,
   "parent": "L_M_6_-1_5",
-  "r_cm": 0.054
+  "r_cm": 0.048
  },
  {
   "node": "L_W_11_-1_0",
@@ -949,7 +949,7 @@
   "part": "protopod",
   "side": -1,
   "parent": "Seg1",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P1_21_-1_1",
@@ -973,7 +973,7 @@
   "part": "protopod",
   "side": -1,
   "parent": "Seg2",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P2_22_-1_1",
@@ -997,7 +997,7 @@
   "part": "protopod",
   "side": -1,
   "parent": "Seg3",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P3_23_-1_1",
@@ -1021,7 +1021,7 @@
   "part": "protopod",
   "side": -1,
   "parent": "Seg4",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P4_24_-1_1",
@@ -1045,7 +1045,7 @@
   "part": "protopod",
   "side": -1,
   "parent": "Seg5",
-  "r_cm": 0.144
+  "r_cm": 0.12
  },
  {
   "node": "L_P5_25_-1_1",
