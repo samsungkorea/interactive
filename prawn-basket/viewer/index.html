@@ -41,6 +41,7 @@ r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;r.shadowMap.aut
 const key=new THREE.DirectionalLight(0xfff4e6,2.2);key.position.set(-38,80,-30);key.castShadow=true;
 key.shadow.mapSize.set(2048,2048);const sc=key.shadow.camera;sc.left=sc.bottom=-44;sc.right=sc.top=44;sc.near=20;sc.far=160;sc.updateProjectionMatrix();
 key.shadow.bias=-.0005;key.shadow.normalBias=.04;key.shadow.radius=2.7;scene.add(key);
+let stains=null,dropIm=null;
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.ShadowMaterial({opacity:.32}));floor.rotation.x=-Math.PI/2;floor.position.y=-.75;floor.receiveShadow=true;scene.add(floor);
 { // damp marks on the floor: water that ran off the basket, darker at the drying edge
   const n=1024,c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d');let sd=4711;const wr=()=>(sd=(sd*16807)%2147483647)/2147483647;
@@ -55,11 +56,80 @@ const floor=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.ShadowMate
   for(let y=0,i=0;y<n;y++)for(let x=0;x<n;x++,i+=4){const u=x/n,w=y/n,nz=vn(gr,G,u,w),nz2=vn(gr2,G2,u,w),f=p[i+3]/255+(nz-.5)*.3+(nz2-.5)*.14;
     const inside=ss(.44,.5,f),rim=inside*(1-ss(.5,.6,f));p[i]=58;p[i+1]=62;p[i+2]=72;p[i+3]=255*(inside*(.045+.05*nz)+rim*.05)}
   g.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.anisotropy=4;
-  const wetm=new THREE.Mesh(new THREE.PlaneGeometry(170,170),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,toneMapped:false}));
-  wetm.rotation.x=-Math.PI/2;wetm.position.y=-.76;wetm.renderOrder=-1;scene.add(wetm)}
+  const wetm=stains=new THREE.Mesh(new THREE.PlaneGeometry(170,170),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,toneMapped:false}));
+  wetm.rotation.x=-Math.PI/2;wetm.position.y=-.74;wetm.renderOrder=-1;scene.add(wetm)}
 let dirty=true;
+// ---------------------------------------------------------------- the still part of the picture
+// The basket, the floor and the camera never move. So they are drawn once, into two pictures: lit by the lamp with no shadows at all,
+// and entirely in the lamp's shadow. Every frame a single full-screen pass blends the two by the live shadow map (same lookup the
+// library uses), which gives what drawing the basket again would give, and lays down the still part's depth; then the prawns are drawn on top.
+const still={on:false,ok:null,lit:null,amb:null,nrm:null,quad:null,basket:[],prawns:[],timer:0,shadow:false};
+// The basket's own shadow does not change either: it is drawn into the shadow map once and kept here; after that only the prawns are
+// drawn into the live shadow map, and every shadow lookup takes the darker of the two.
+const sStatic=new THREE.WebGLRenderTarget(2048,2048,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+{const c=r.getClearColor(new THREE.Color()),a=r.getClearAlpha();r.setClearColor(0xffffff,1);r.setRenderTarget(sStatic);r.clear();r.setRenderTarget(null);r.setClearColor(c,a)}   // white = nothing in the way
+const SHCALL='getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )';
+const copyScene=new THREE.Scene(),copyCam=new THREE.Camera(),copyMat=new THREE.ShaderMaterial({toneMapped:false,depthTest:false,depthWrite:false,uniforms:{t:{value:null}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'uniform sampler2D t;varying vec2 vUv;void main(){gl_FragColor=texture2D(t,vUv);}'});
+{const q=new THREE.Mesh(new THREE.PlaneGeometry(2,2),copyMat);q.frustumCulled=false;copyScene.add(q)}
+const culled=new THREE.ShaderMaterial({vertexShader:'void main(){gl_Position=vec4(2.,2.,2.,1.);}',fragmentShader:'void main(){gl_FragColor=vec4(0.);}',side:THREE.DoubleSide,colorWrite:false,depthWrite:false,depthTest:false});
+const nrmMat=new THREE.ShaderMaterial({side:THREE.DoubleSide,vertexShader:'varying vec3 vN;void main(){vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'varying vec3 vN;void main(){gl_FragColor=vec4(normalize(vN)*.5+.5,1.);}'});
+const shade=new THREE.Mesh(new THREE.PlaneGeometry(600,600),new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:THREE.DoubleSide}));   // casts the lamp's shadow over everything, for the second picture
+shade.position.set(-19,40,-15);shade.lookAt(key.position);shade.castShadow=true;shade.visible=false;scene.add(shade);
+function stillQuad(){
+  const dup=THREE.ShaderChunk.shadowmap_pars_fragment.includes('directionalShadowMatrix');
+  const m=new THREE.ShaderMaterial({lights:true,depthFunc:THREE.AlwaysDepth,blending:THREE.NoBlending,
+    uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.lights,{tLit:{value:null},tAmb:{value:null},tNrm:{value:null},tDepth:{value:null},tStatic:{value:null},invVP:{value:new THREE.Matrix4()}}]),
+    vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader:`#include <common>
+#include <packing>
+#include <shadowmap_pars_fragment>
+#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+${dup?'':'uniform mat4 directionalShadowMatrix[NUM_DIR_LIGHT_SHADOWS];'}
+#endif
+uniform sampler2D tLit,tAmb,tNrm,tDepth,tStatic;uniform mat4 invVP;varying vec2 vUv;
+void main(){float lit=1.,dep=texture2D(tDepth,vUv).x;gl_FragDepth=dep;   // the still part's depth too, so that what is drawn after it is hidden where it should be
+#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+  vec4 w=invVP*vec4(vUv*2.-1.,dep*2.-1.,1.);vec3 P=w.xyz/w.w,N=texture2D(tNrm,vUv).xyz*2.-1.;
+  DirectionalLightShadow sh=directionalLightShadows[0];
+  vec4 sc=directionalShadowMatrix[0]*vec4(P+N*sh.shadowNormalBias,1.);
+  lit=min(getShadow(directionalShadowMap[0],sh.shadowMapSize,sh.shadowBias,sh.shadowRadius,sc),getShadow(tStatic,sh.shadowMapSize,sh.shadowBias,sh.shadowRadius,sc));
+#endif
+  gl_FragColor=mix(texture2D(tAmb,vUv),texture2D(tLit,vUv),lit);
+#include <tonemapping_fragment>
+#include <encodings_fragment>
+}`});
+  const q=new THREE.Mesh(new THREE.PlaneGeometry(2,2),m);q.frustumCulled=false;q.receiveShadow=true;q.renderOrder=-10;q.visible=false;scene.add(q);return q}
+function bakeStill(){ // (re)draw the still pictures at the canvas size
+  if(still.ok===null){r.extensions.get('EXT_color_buffer_float');r.extensions.get('EXT_color_buffer_half_float');
+    still.ok=r.capabilities.isWebGL2&&(r.extensions.has('EXT_color_buffer_float')||r.extensions.has('EXT_color_buffer_half_float'))&&!/[?&]direct\b/.test(location.search)}
+  if(!still.ok||!still.basket.length)return;
+  const sz=r.getDrawingBufferSize(new THREE.Vector2());if(sz.x<2||sz.y<2)return;
+  for(const k of['lit','amb','nrm'])if(still[k])still[k].dispose();
+  const rt=(type,samples)=>new THREE.WebGLRenderTarget(sz.x,sz.y,{type,samples,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+  still.lit=rt(THREE.HalfFloatType,4);still.amb=rt(THREE.HalfFloatType,4);still.nrm=rt(THREE.UnsignedByteType,0);still.nrm.depthTexture=new THREE.DepthTexture(sz.x,sz.y);
+  if(!still.quad)still.quad=stillQuad();
+  if(!still.shadow){ // once: the basket alone into the shadow map, copied aside
+    for(const m of still.prawns)m.visible=false;for(const b of still.basket)b.mesh.material=culled;still.quad.visible=false;
+    const one=new THREE.WebGLRenderTarget(1,1);r.shadowMap.needsUpdate=true;r.setRenderTarget(one);r.render(scene,cam);
+    copyMat.uniforms.t.value=key.shadow.map.texture;r.setRenderTarget(sStatic);r.render(copyScene,copyCam);r.setRenderTarget(null);one.dispose();
+    for(const b of still.basket)b.mesh.castShadow=false;still.shadow=true}
+  // the scene as it would be drawn directly
+  // (the see-through things, water marks and droplets, stay live: blended light does not tone-map the same as blended colour)
+  for(const b of still.basket){b.mesh.material=b.mat;b.mesh.visible=true}floor.visible=true;stains.visible=false;if(dropIm)dropIm.visible=false;still.quad.visible=false;for(const m of still.prawns)m.visible=false;
+  const tm=r.toneMapping;r.toneMapping=THREE.NoToneMapping;       // the pictures hold light, not screen colour; tone mapping comes after the blend
+  key.castShadow=false;r.setRenderTarget(still.lit);r.clear();r.render(scene,cam);
+  key.castShadow=true;shade.visible=true;r.shadowMap.needsUpdate=true;r.setRenderTarget(still.amb);r.clear();r.render(scene,cam);shade.visible=false;
+  scene.overrideMaterial=nrmMat;r.setRenderTarget(still.nrm);r.clear();r.render(scene,cam);scene.overrideMaterial=null;
+  r.setRenderTarget(null);r.toneMapping=tm;
+  // from here on the pictures stand in for everything still
+  for(const b of still.basket)b.mesh.visible=false;floor.visible=false;stains.visible=true;if(dropIm)dropIm.visible=true;for(const m of still.prawns)m.visible=true;
+  const u=still.quad.material.uniforms;u.tLit.value=still.lit.texture;u.tAmb.value=still.amb.texture;u.tNrm.value=still.nrm.texture;u.tDepth.value=still.nrm.depthTexture;u.tStatic.value=sStatic.texture;
+  u.invVP.value.multiplyMatrices(cam.matrixWorld,cam.projectionMatrixInverse);still.quad.visible=true;still.on=true;r.shadowMap.needsUpdate=true;dirty=true}
 const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;
-  cam.position.set(0,20+35/Math.tan(cam.fov*Math.PI/360)/Math.min(1,cam.aspect),0);cam.lookAt(0,0,0);cam.updateProjectionMatrix();dirty=true};
+  cam.position.set(0,20+35/Math.tan(cam.fov*Math.PI/360)/Math.min(1,cam.aspect),0);cam.near=Math.max(5,cam.position.y-70);cam.far=cam.position.y+12;cam.lookAt(0,0,0);cam.updateProjectionMatrix();cam.updateMatrixWorld();dirty=true;
+  if(still.on){clearTimeout(still.timer);still.timer=setTimeout(bakeStill,180)}};
 new ResizeObserver(fit).observe(box);
 const gl=new THREE.GLTFLoader();gl.setMeshoptDecoder(MeshoptDecoder);   // the basket file is stored compressed (same mesh, a fifth of the size)
 const get=([u,f])=>new Promise((ok,no)=>gl.load(u,ok,undefined,()=>gl.load(f,ok,undefined,no)));
@@ -76,7 +146,7 @@ function drops(basket){ // beads of water sitting on the ribs of the basket's in
     const inward=rho>1e-3?-(Nn.x*P.x+Nn.z*P.z)/rho:0;if(Nn.y<.2&&inward<.55)continue;if(Nn.y<0||inward<-.1)continue;   // inside face only
     if(rr()<rho/34)continue;                                                                                 // more water toward the middle
     const r=.09+.17*rr()*rr();q.setFromUnitVectors(up,Nn);s.set(r,r*.55,r);P.addScaledVector(Nn,r*.25);M.compose(P,q,s);im.setMatrixAt(n++,M)}
-  im.count=n;im.frustumCulled=false;scene.add(im)}
+  im.count=n;im.frustumCulled=false;scene.add(im);dropIm=im}
 // The eyes and the blades of the tail fan are loose pieces inside the Body and Tail meshes: find them so they can move on their own.
 const iv=new THREE.Vector3();
 function islands(g){const Pp=g.attributes.position,ix=g.index.array,key=new Map(),w=new Int32Array(Pp.count);
@@ -99,6 +169,8 @@ function palette(mat,depth){ // make a material place each vertex with its piece
   const fetch='int jx=int(joint+.5)*4;vec4 j0=texelFetch(jointTex,ivec2(jx,gl_InstanceID),0),j1=texelFetch(jointTex,ivec2(jx+1,gl_InstanceID),0),j2=texelFetch(jointTex,ivec2(jx+2,gl_InstanceID),0),j3=texelFetch(jointTex,ivec2(jx+3,gl_InstanceID),0);';
   const move='\n#include <begin_vertex>\ntransformed=j0.xyz*transformed.x+j1.xyz*transformed.y+j2.xyz*transformed.z+j3.xyz;';
   mat.onBeforeCompile=sh=>{sh.uniforms.jointTex={value:jtex};
+    const lf=THREE.ShaderChunk.lights_fragment_begin;if(!depth&&lf.includes(SHCALL)){sh.uniforms.staticShadow={value:sStatic.texture};
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D staticShadow;').replace('#include <lights_fragment_begin>',lf.replace(SHCALL,'min('+SHCALL+','+SHCALL.replace('directionalShadowMap[ i ]','staticShadow')+')'))}
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform highp sampler2D jointTex;attribute float joint;'+(depth?'':'varying vec3 vTint;'));
     if(depth)sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>',fetch+move);
     else{sh.vertexShader=sh.vertexShader.replace('#include <beginnormal_vertex>',fetch+'vTint=vec3(j0.w,j1.w,j2.w);\n#include <beginnormal_vertex>\nobjectNormal=mat3(j0.xyz/dot(j0.xyz,j0.xyz),j1.xyz/dot(j1.xyz,j1.xyz),j2.xyz/dot(j2.xyz,j2.xyz))*objectNormal;')
@@ -137,7 +209,7 @@ let rig=null,rnd=Math.random;
 Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),json('../scene.json','scene.json').then(j=>(step(),j))]).then(([pg,bg,S])=>{
   scene.add(bg.scene);
   bg.scene.traverse(o=>{if(o.material){const m=new THREE.MeshPhysicalMaterial({color:new THREE.Color(.12,.004,.02),roughness:.3,clearcoat:.7,clearcoatRoughness:.15,envMapIntensity:.4});
-    o.material=m;o.castShadow=o.receiveShadow=true}});
+    o.material=m;o.castShadow=o.receiveShadow=true;if(o.isMesh)still.basket.push({mesh:o,mat:m})}});
   drops(bg.scene);
   const src={};pg.scene.traverse(o=>{if(o.isMesh)src[o.name]=o});
   const N=S.prawns.length,n=S.nodes.length;
@@ -168,9 +240,9 @@ Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),json
     const mat=palette(limb?new THREE.MeshStandardMaterial({map,roughness:.42,envMapIntensity:.5,side:THREE.DoubleSide,shadowSide:THREE.DoubleSide})
       :new THREE.MeshPhysicalMaterial({map,roughness:.5,clearcoat:1,clearcoatRoughness:.12,envMapIntensity:.45,side:THREE.DoubleSide,shadowSide:THREE.DoubleSide}),false);
     const m=new THREE.InstancedMesh(mergeGeo(pieces.filter(q=>q.limb===limb)),mat,N);for(let p=0;p<N;p++)m.setMatrixAt(p,idm);
-    m.customDepthMaterial=depth;m.frustumCulled=false;m.castShadow=m.receiveShadow=true;scene.add(m)}
+    m.customDepthMaterial=depth;m.frustumCulled=false;m.castShadow=m.receiveShadow=true;scene.add(m);still.prawns.push(m)}
   rig={order,info,parent:S.parent,poses,rolls:S.rolls,bowl:S.bowl,sph:S.spheres,chainIdx:CHAIN.map(c=>S.nodes.indexOf(c)),n};
-  init(S);fit();load.remove();
+  init(S);fit();bakeStill();load.remove();
 }).catch(e=>{console.error(e);load.textContent='모델을 불러오지 못했습니다'});
 
 // ---------------------------------------------------------------- physics
@@ -503,7 +575,7 @@ window.__run=(sec,opt={})=>{let wb=-1e9,wl=-9,top=0,moved=P.map(p=>p.c.clone());
     for(let j=0;j<NP;j++){const s=bowl(px[j],py[j],pz[j],nrm)+prb[j];if(s>wb)wb=s;if(py[j]>top)top=py[j]}
     if(i%4===0&&!opt.noRender){render(T,H*4);wl=Math.max(wl,worstLimb)}}
   const dg=a=>+(a/D).toFixed(1),mx=f=>dg(Math.max(...P.map(p=>Math.max(...Array.from(p[f]).map(Math.abs))))),av=f=>dg(P.reduce((s,p)=>s+Array.from(p[f]).reduce((a,b)=>a+Math.abs(b),0)/7,0)/P.length);
-  return{calls:r.info.render.calls,tris:r.info.render.triangles,parts:rig.info.filter(o=>o.parts).map(o=>o.parts.map(q=>q.kind+q.side+':'+q.ix.length/3+':'+q.dev)),kicks,reflexes,bend:{flexAvg:av('jz'),flexMax:mx('jz'),sideAvg:av('jy'),sideMax:mx('jy'),twistAvg:av('jx'),twistMax:mx('jx')},contacts:nC,bodyOvershoot:+wb.toFixed(4),limbOvershoot:+wl.toFixed(4),limbPiecesShifted:shifted,highest:+top.toFixed(2),awake:P.filter(p=>!p.asleep).length,
+  return{still:still.on,calls:r.info.render.calls,tris:r.info.render.triangles,parts:rig.info.filter(o=>o.parts).map(o=>o.parts.map(q=>q.kind+q.side+':'+q.ix.length/3+':'+q.dev)),kicks,reflexes,bend:{flexAvg:av('jz'),flexMax:mx('jz'),sideAvg:av('jy'),sideMax:mx('jy'),twistAvg:av('jx'),twistMax:mx('jx')},contacts:nC,bodyOvershoot:+wb.toFixed(4),limbOvershoot:+wl.toFixed(4),limbPiecesShifted:shifted,highest:+top.toFixed(2),awake:P.filter(p=>!p.asleep).length,
     shift:moved.map((c,i)=>+c.distanceTo(P[i].c).toFixed(1))}};
 const tick=now=>{requestAnimationFrame(tick);
   if(rig&&P.length&&!reduce&&now-last>14){const h=Math.min(.05,(now-last)/1000);last=now;acc+=h;let n=0;
