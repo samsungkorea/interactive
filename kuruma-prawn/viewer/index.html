@@ -49,7 +49,8 @@ const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.asp
 const ro=new ResizeObserver(fit);ro.observe(box);
 const reset=()=>{if(!home)return;cam.position.copy(home.pos);ctl.target.copy(home.tgt);ctl.update()};
 document.getElementById('reset').addEventListener('click',reset);
-new THREE.GLTFLoader().load('/_blob/fe1acebb4533066ee1d25218224a9d31',g=>{
+const gl=new THREE.GLTFLoader(); // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
+const got=g=>{
   const m=g.scene;scene.add(m);model=m;rig(m);
   m.traverse(o=>{if(o.material&&o.material.map){o.material.map.anisotropy=8;o.material.side=THREE.DoubleSide}});
   const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
@@ -58,8 +59,9 @@ new THREE.GLTFLoader().load('/_blob/fe1acebb4533066ee1d25218224a9d31',g=>{
   home={tgt:c.clone(),pos:c.clone().add(new THREE.Vector3(-.35,.25,1).normalize().multiplyScalar(d))};
   ctl.minDistance=d*.15;ctl.maxDistance=d*4;
   reset();load.remove();
-},e=>{if(e.total)load.textContent=`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`;else load.textContent=`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`},
-()=>{load.textContent='모델을 불러오지 못했습니다'});
+},prog=e=>{if(e.total)load.textContent=`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`;else load.textContent=`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`},
+fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
+gl.load('../kuruma_prawn_rig.glb',got,prog,()=>gl.load('/_blob/fe1acebb4533066ee1d25218224a9d31',got,prog,fail));
 
 const D=Math.PI/180,FLEX=[8,16,24,28,30,28,26].map(v=>v*D);
 let joints=[],limbs=[],root=null,rest=null;

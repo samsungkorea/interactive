@@ -23,7 +23,8 @@ canvas{display:block;outline:none}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
 <script>
 {
-const PRAWN='/_blob/82cfcb2f2758cc9ec830c96227c269b1',BASKET='/_blob/757ef29ddd4b6489c0b53b88b0c4b65d';
+// on the site the files sit next to this folder; as a claude.ai artifact they are uploaded assets
+const PRAWN=['../prawn_light.glb','/_blob/82cfcb2f2758cc9ec830c96227c269b1'],BASKET=['../../red-sokuri/red_sokuri_big.glb','/_blob/757ef29ddd4b6489c0b53b88b0c4b65d'];
 const box=document.getElementById('v'),load=document.getElementById('load');
 const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
 r.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -59,7 +60,8 @@ let dirty=true;
 const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;
   cam.position.set(0,20+35/Math.tan(cam.fov*Math.PI/360)/Math.min(1,cam.aspect),0);cam.lookAt(0,0,0);cam.updateProjectionMatrix();dirty=true};
 new ResizeObserver(fit).observe(box);
-const gl=new THREE.GLTFLoader(),get=u=>new Promise((ok,no)=>gl.load(u,ok,undefined,no));
+const gl=new THREE.GLTFLoader(),get=([u,f])=>new Promise((ok,no)=>gl.load(u,ok,undefined,()=>gl.load(f,ok,undefined,no)));
+const json=(u,f)=>fetch(u).then(x=>x.ok?x:fetch(f)).then(x=>x.json());
 let got=0;const step=()=>{load.textContent=`모델 불러오는 중… ${++got}/3`};
 const white=new THREE.Color(1,1,1);
 function drops(basket){ // beads of water sitting on the ribs of the basket's inside
@@ -75,7 +77,7 @@ function drops(basket){ // beads of water sitting on the ribs of the basket's in
   im.count=n;im.frustumCulled=false;scene.add(im)}
 const D=Math.PI/180,FLEX=[8,16,24,28,30,28,26].map(x=>x*D),CHAIN=['Body','Seg1','Seg2','Seg3','Seg4','Seg5','Seg6','Tail'];
 let rig=null,rnd=Math.random;
-Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),fetch('scene.json').then(x=>x.json()).then(j=>(step(),j))]).then(([pg,bg,S])=>{
+Promise.all([get(PRAWN).then(g=>(step(),g)),get(BASKET).then(g=>(step(),g)),json('../scene.json','scene.json').then(j=>(step(),j))]).then(([pg,bg,S])=>{
   scene.add(bg.scene);
   bg.scene.traverse(o=>{if(o.material){const m=new THREE.MeshPhysicalMaterial({color:new THREE.Color(.12,.004,.02),roughness:.3,clearcoat:.7,clearcoatRoughness:.15,envMapIntensity:.4});
     o.material=m;o.castShadow=o.receiveShadow=true}});
