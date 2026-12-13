@@ -183,7 +183,7 @@ function init(S){
   S.prawns.forEach((d,i)=>{const a=d.w,W=new THREE.Matrix4().set(a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9],a[10],a[11],0,0,0,1);
     const p={i,base:d.curl,curlNow:d.curl,q:new THREE.Quaternion().setFromRotationMatrix(W),c:new THREE.Vector3(),v:new THREE.Vector3(),w:new THREE.Vector3(),
       c1:new THREE.Vector3(),q1:new THREE.Quaternion(),loc:new Float32Array(NS*3),W:new THREE.Matrix4(),M:Array.from({length:rig.n},()=>new THREE.Matrix4()),
-      jx:new Float32Array(8),jy:new Float32Array(8),jz:new Float32Array(8),lat:{a:0,v:0,t:0},F:new Float64Array(NS*3),mf:new Float32Array(NS),
+      ld:new Float32Array(24),jx:new Float32Array(8),jy:new Float32Array(8),jz:new Float32Array(8),lat:{a:0,v:0,t:0},F:new Float64Array(NS*3),mf:new Float32Array(NS),
       sup:1,k:{ph:0,t:0,dur:.05,str:0,lift:0,left:0,vx:0,vy:0,vz:0,wx:0,wy:0,wz:0},refr:0,hc:0,wig:3+rnd()*10,wigT:0,fan:-.4,fanT:-.4,
       // behaviour: bouts of leg, swimmeret and mouthpart activity, single-leg twitches, antenna flicks, eye movements
       bl:{e:0,t:0,n:rnd()*4,w:1},bs:{e:0,t:0,n:rnd()*5,w:1},bm:{e:0,t:0,n:rnd()*3,w:1},lg:new Float32Array(10).fill(1),tm:rnd()*9,
@@ -214,10 +214,10 @@ function init(S){
 // Its moment about each joint, in units of body weight x cm, sets the angle the joint settles toward: a prawn lying
 // across another droops over it, one wedged sideways bows. Joints barely bend backward, as in the animal.
 const Fc=new Float64Array(8*3),Tc=new Float64Array(8*3),CZ=.22,CY=.22,CX=.08,JLAT=11*D,JTW=7*D,JEXT=6*D,JRATE=32*D;   // joints give slowly: a sag, never a shove
-const lim=(d,m)=>d>m?m:d<-m?-m:d;
+const lim=(d,m)=>d>m?m:d<-m?-m:d,DB=.6*D,dead=d=>d>DB?d-DB:d<-DB?d+DB:0;
 function conform(p){
   const F=p.F;let tx=0,ty=0,tz=0;for(let k=0;k<NS;k++){tx+=F[k*3];ty+=F[k*3+1];tz+=F[k*3+2]}
-  const sc=p.im/(G*H*H*2),al=2*H/.3,mxs=JRATE*H*2;Fc.fill(0);Tc.fill(0);p.sup=tx*tx+ty*ty+tz*tz>0?1:p.sup*.8;
+  const sc=p.im/(G*H*H*2),af=2*H/.7,al=2*H/.35,mxs=JRATE*H*2;Fc.fill(0);Tc.fill(0);p.sup=tx*tx+ty*ty+tz*tz>0?1:p.sup*.8;
   if(tx*tx+ty*ty+tz*tz>0){qc.copy(p.q).conjugate();
     for(let k=0;k<NS;k++){const f=p.mf[k];a3.set(F[k*3]-f*tx,F[k*3+1]-f*ty,F[k*3+2]-f*tz).applyQuaternion(qc).multiplyScalar(sc);
       const c=rig.sph[k][0]*3,x=p.loc[k*3],y=p.loc[k*3+1],z=p.loc[k*3+2];
@@ -228,8 +228,11 @@ function conform(p){
     const e=cm[j].elements,ox=(e[12]-p.c0x)*a,oy=(e[13]-p.c0y)*b,oz=(e[14]-p.c0z)*b;
     const qx=mx-(oy*fz-oz*fy),qy=my-(oz*fx-ox*fz),qz=mz-(ox*fy-oy*fx),w=SOFT[j];   // moment of the load beyond this joint, about the joint
     const gx=CX*w*(qx*e[0]+qy*e[1]+qz*e[2]),gy=CY*w*(qx*e[4]+qy*e[5]+qz*e[6]),gz=CZ*w*(qx*e[8]+qy*e[9]+qz*e[10]);
-    p.jx[j]=Math.max(-JTW,Math.min(JTW,p.jx[j]+lim((gx-p.jx[j])*al,mxs)));p.jy[j]=Math.max(-JLAT,Math.min(JLAT,p.jy[j]+lim((gy-p.jy[j])*al,mxs)));
-    const base=-FLEX[j-1]*p.curlNow,zr=Math.max(-FLEX[j-1]*1.15-3*D,Math.min(JEXT,base+p.jz[j]+lim((gz-p.jz[j])*al,mxs)));p.jz[j]=zr-base}}
+    // contact forces flicker from step to step: average the load over most of a second, and let a joint move only once
+    // the averaged load asks for clearly more than it already has. Otherwise the whole body would buzz.
+    const L=p.ld,q=j*3;L[q]+=(lim(gx,JTW*1.5)-L[q])*af;L[q+1]+=(lim(gy,JLAT*1.5)-L[q+1])*af;L[q+2]+=(lim(gz,FLEX[j-1]*1.5)-L[q+2])*af;
+    p.jx[j]=Math.max(-JTW,Math.min(JTW,p.jx[j]+lim(dead(L[q]-p.jx[j])*al,mxs)));p.jy[j]=Math.max(-JLAT,Math.min(JLAT,p.jy[j]+lim(dead(L[q+1]-p.jy[j])*al,mxs)));
+    const base=-FLEX[j-1]*p.curlNow,zr=Math.max(-FLEX[j-1]*1.15-3*D,Math.min(JEXT,base+p.jz[j]+lim(dead(L[q+2]-p.jz[j])*al,mxs)));p.jz[j]=zr-base}}
 function accF(p,k,x,y,z){if(p.asleep)return;const F=p.F;F[k*3]+=x;F[k*3+1]+=y;F[k*3+2]+=z}
 // apply I^-1 (world) to a vector: rotate into the body, multiply, rotate back
 const qc=new THREE.Quaternion(),a3=new THREE.Vector3(),b3=new THREE.Vector3(),c3=new THREE.Vector3(),d3=new THREE.Vector3(),e3=new THREE.Vector3(),dq=new THREE.Quaternion();
