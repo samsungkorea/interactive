@@ -51,7 +51,8 @@ document.getElementById('reset').addEventListener('click',reset);
 // turning it over: a spring toward 0 or 180 degrees, so a second press mid-turn just reverses it
 const turn={a:0,v:0,t:0};
 document.getElementById('flip').addEventListener('click',()=>{turn.t=turn.t?0:Math.PI});
-new THREE.GLTFLoader().load('/_blob/a18e5708e8923bf3bda3aae6539b6115',g=>{
+const gl=new THREE.GLTFLoader(); // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
+const got=g=>{
   const m=g.scene,b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
   m.position.sub(c);model=new THREE.Group();model.add(m);scene.add(model);
   m.traverse(o=>{if(o.material)o.material.envMapIntensity=.5});
@@ -60,8 +61,9 @@ new THREE.GLTFLoader().load('/_blob/a18e5708e8923bf3bda3aae6539b6115',g=>{
   home={tgt:new THREE.Vector3(),pos:new THREE.Vector3(0,.42,1).normalize().multiplyScalar(d)};
   ctl.minDistance=d*.12;ctl.maxDistance=d*4;
   reset();load.remove();
-},e=>{load.textContent=e.total?`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`:`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`},
-()=>{load.textContent='모델을 불러오지 못했습니다'});
+},prog=e=>{load.textContent=e.total?`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`:`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`},
+fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
+gl.load('../red_sokuri.glb',got,prog,()=>gl.load('/_blob/a18e5708e8923bf3bda3aae6539b6115',got,prog,fail));
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let last=performance.now();
 const tick=now=>{

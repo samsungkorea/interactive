@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interactive</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f2f0,#151312);--card:light-dark(#fbfaf9,#1d1a19);--ink:light-dark(#1b1614,#efe9e4);--mute:light-dark(#71665f,#a39890);--line:light-dark(#e4dfdb,#2b2725)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1080px;margin:0 auto;padding:56px 24px 72px}
+h1{font-size:22px;font-weight:600;letter-spacing:-.01em;margin:0 0 28px}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+a{display:block;color:inherit;text-decoration:none;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+  transition:transform .18s cubic-bezier(.2,.8,.2,1),border-color .18s}
+a:hover{border-color:light-dark(#d3ccc7,#3a3532)}
+a:active{transform:scale(.98);transition-duration:.08s}
+a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.img{aspect-ratio:4/3;overflow:hidden;background:#f3f1ef}
+img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+a:hover img{transform:scale(1.025)}
+.t{padding:14px 16px 16px}
+.t b{display:block;font-weight:600;font-size:15px}
+.t span{display:block;color:var(--mute);font-size:13.5px;margin-top:2px}
+@media (prefers-reduced-motion:reduce){a,img{transition:none}a:hover img{transform:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Interactive</h1>
+<ul>
+<li><a href="prawn-basket/viewer/"><div class="img"><img src="thumbs/prawn-basket.jpg" alt="소쿠리에 담긴 보리새우" width="720" height="540"></div>
+  <div class="t"><b>소쿠리에 담긴 보리새우</b><span>누르면 그 자리의 새우가 뜁니다</span></div></a></li>
+<li><a href="kuruma-prawn/viewer/"><div class="img"><img src="thumbs/kuruma-prawn.jpg" alt="보리새우" width="720" height="540" loading="lazy"></div>
+  <div class="t"><b>보리새우</b><span>돌려 보고 확대해 보세요</span></div></a></li>
+<li><a href="red-sokuri/viewer/"><div class="img"><img src="thumbs/red-sokuri.jpg" alt="빨간 소쿠리" width="720" height="540" loading="lazy"></div>
+  <div class="t"><b>빨간 소쿠리</b><span>뒤집어 볼 수 있습니다</span></div></a></li>
+</ul>
+</main>
+</body>
+</html>
