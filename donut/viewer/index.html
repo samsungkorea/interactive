@@ -382,13 +382,13 @@ function stepSmoke(dt){
     const e=1.1*(1-.6*p.kind);
     p.vx+=(Math.sin(.42*p.z+sTime*.55+p.sx)+.6*Math.sin(.9*p.y+sTime*.8+p.sy))*e*dt;
     p.vz+=(Math.cos(.38*p.x-sTime*.47+p.sz)+.6*Math.cos(.8*p.y-sTime*.7+p.sx))*e*dt;
-    // the spinning car drags the smoke around with it
+    // the spinning car stirs the smoke a little and its wake pushes it outward, so it spreads radially and thins
     const rx=p.x-pcx,rz=p.z-pcz,rr=rx*rx+rz*rz;
-    if(rr<70&&p.y<3){const f=Math.exp(-rr/22)*(1-p.y/3)*(p.kind?.3:1);
-      p.vx+=(w*rz*.32-p.vx)*Math.min(1,dt*1.6*f);p.vz+=(-w*rx*.32-p.vz)*Math.min(1,dt*1.6*f);}
+    if(rr<220&&p.y<3.5){const d=Math.sqrt(rr)+.3,f=Math.exp(-rr/60)*(1-p.y/3.5)*(p.kind?.35:1);
+      const out=1.9*f;p.vx+=(w*rz*.08+rx/d*out)*dt*1.4*f;p.vz+=(-w*rx*.08+rz/d*out)*dt*1.4*f;}
     p.x+=p.vx*dt;p.y=Math.max(.2,p.y+p.vy*dt);p.z+=p.vz*dt;p.rot+=p.vr*dt*(1-.7*t);
     // old puffs settle into a low haze that builds up over the area
-    if(!p.kind&&t>.55&&!p.hz&&rnd()<dt*.45){p.hz=1;emit(p.x,Math.min(1.6,p.y),p.z,p.vx*.5,.02,p.vz*.5,6,11+rnd()*5,18+rnd()*10,.07,1);}
+    if(!p.kind&&t>.55&&!p.hz&&rnd()<dt*.45){p.hz=1;emit(p.x,Math.min(1.6,p.y),p.z,p.vx*.6,.02,p.vz*.6,6,12+rnd()*6,14+rnd()*8,.045,1);}
     p.d=(p.x-cx)**2+(p.y-cy)**2+(p.z-cz)**2;order.push(p);}
   order.sort((a,b)=>b.d-a.d);
   let n=0;for(const p of order){const t=p.age/p.life;
@@ -398,67 +398,91 @@ function stepSmoke(dt){
     sRot[n]=p.rot;sAge[n]=p.kind?.85:Math.min(1,t*1.25);sKind[n]=p.kind;n++;}
   quad.instanceCount=n;for(const k of['iPos','iSeed','iSize','iAlpha','iRot','iAge','iKind'])quad.attributes[k].needsUpdate=true;}
 
-// ---------- donut kinematics ----------
-// The car yaws about a pivot just ahead of and inside the front axle; the fronts roll, the rears slide.
+// ---------- donut physics ----------
+// A planar rigid body on four friction-circle tyres. The rears are driven far past road speed so they
+// slide; the fronts roll and steer on one rack. Smoke and marks come from each tyre's slip speed.
+// What the driver does with throttle and opposite lock to keep it on the spot is folded into a soft
+// corrective force toward a rotating reference, so the car still slides, scrubs and wanders.
 let time=0,pressed=false;
-const S={cx:2,cz:.6,tx:2,tz:.6,vx:0,vz:0,yaw:0,w:3.0,dir:1,rev:0,roll:0,pitch:0};
-const PIV={x:FA+.75,z:1.15};
-function pivotLocal(){return{x:PIV.x+.25*Math.sin(time*.41),z:-S.dir*(PIV.z+.3*Math.sin(time*.31+2))};}
-function placeCar(){const p=pivotLocal(),c=Math.cos(S.yaw),s=Math.sin(S.yaw);
-  car.position.set(S.cx-(p.x*c+p.z*s),0,S.cz-(-p.x*s+p.z*c));car.rotation.y=S.yaw;}
+const CGX=-.176;                                   // CG sits a little behind the axle midpoint
+const C={m:798,I:1150,a:FA-CGX,b:-RA+CGX,R,x:2,z:.6,psi:0,vx:0,vz:0,r:2.6,delta:0,u:20,ax:0,az:0,ex:0,ez:0,eT:0,wheels:[]};
+for(const w of wheels){const N=C.m*9.81*(w.front?C.b:C.a)/(C.a+C.b)/2;
+  w.p={lx:w.x-CGX,lz:w.z,front:w.front,N,mu:w.front?1.55:1.3,slip:0,vcx:0,vcz:0,spin:0,ang:0};C.wheels.push(w.p);}
+const S={tx:2,tz:.6,cx:2,cz:.6,dir:1,rev:0,yaw:0,w:0,roll:0,pitch:0,flipT:0,sw:0};
+const S0=.35,LOCK=.3,ANTI=.03,PIVX=2.2,PIVZ=1.2;
+function tyres(dt,steer,uCmd){
+  const c=C,dd=steer-c.delta,maxd=2.2*dt;c.delta+=Math.max(-maxd,Math.min(maxd,dd));
+  c.u+=(uCmd-c.u)*Math.min(1,dt*9);
+  const cp=Math.cos(c.psi),sp=Math.sin(c.psi);let Fx=0,Fz=0,T=0;
+  for(const w of c.wheels){
+    const da=w.front?c.delta*(1+(Math.sign(c.delta)===Math.sign(w.lz)?ANTI:-ANTI)):0;w.ang=da;
+    const h=c.psi+da,fx=Math.cos(h),fz=-Math.sin(h),rx=Math.sin(h),rz=Math.cos(h);
+    const dx=w.lx*cp+w.lz*sp,dz=-w.lx*sp+w.lz*cp;
+    const vcx=c.vx+c.r*dz,vcz=c.vz-c.r*dx;w.vcx=vcx;w.vcz=vcz;
+    const vl=vcx*fx+vcz*fz,vr=vcx*rx+vcz*rz,surf=w.front?vl:c.u;
+    const sl=vl-surf,s=Math.hypot(sl,vr),k=w.mu*w.N/Math.sqrt(s*s+S0*S0);
+    let fl=-k*sl;const fr=-k*vr;if(w.front)fl-=.015*w.N*Math.tanh(vl*3);
+    const wx=fl*fx+fr*rx,wz=fl*fz+fr*rz;w.slip=s;w.spin=surf/R;
+    Fx+=wx;Fz+=wz;T+=dz*wx-dx*wz;}
+  const v=Math.hypot(c.vx,c.vz);Fx-=.6*c.vx*v;Fz-=.6*c.vz*v;
+  Fx+=c.ex;Fz+=c.ez;T+=c.eT;
+  c.ax=Fx/c.m;c.az=Fz/c.m;c.vx+=c.ax*dt;c.vz+=c.az*dt;c.r+=T/c.I*dt;
+  c.x+=c.vx*dt;c.z+=c.vz*dt;c.psi+=c.r*dt;}
+function driver(dt){
+  const c=C,d=S;
+  // the spot drifts: no driver holds a perfect circle
+  const tx=d.tx+(pressed?0:.9*Math.sin(time*.27)+.45*Math.sin(time*.71+1)),tz=d.tz+(pressed?0:.7*Math.cos(time*.23)+.35*Math.sin(time*.6));
+  const kc=Math.min(1,dt*(pressed?2.2:1.2));d.cx+=(tx-d.cx)*kc;d.cz+=(tz-d.cz)*kc;
+  const rT=d.dir*(2.6+.9*d.rev+.3*Math.sin(time*.83)+.15*Math.sin(time*2.1));
+  const cp=Math.cos(c.psi),sp=Math.sin(c.psi),pz=-d.dir*PIVZ*(1+.2*Math.sin(time*.31));
+  const pwx=PIVX*cp+pz*sp,pwz=-PIVX*sp+pz*cp,gx=d.cx-pwx,gz=d.cz-pwz,vgx=-rT*pwz,vgz=rT*pwx;
+  const fl=d.flipT>0,kv=4.2*(fl?.3:1);
+  c.ex=c.m*(kv*(vgx-c.vx)+3*(gx-c.x));c.ez=c.m*(kv*(vgz-c.vz)+3*(gz-c.z));c.eT=c.I*5*(rT-c.r)*(fl?.4:1);
+  // opposite lock, with catches: over-rotation → more lock, the rear biting → wind some off
+  const fvx=c.vx-c.r*c.a*sp,fvz=c.vz-c.r*c.a*cp,vl=fvx*cp-fvz*sp,vr=fvx*sp+fvz*cp;
+  const base=-d.dir*LOCK*.62;
+  let want=base+.35*(Math.atan2(-vr,Math.max(vl,.8))-base)-.16*d.dir*(c.r*d.dir-Math.abs(rT))
+    +.035*Math.sin(time*3.1)+.02*Math.sin(time*5.3+2);
+  d.sw+=(want-d.sw)*Math.min(1,dt*6);want=Math.max(-LOCK,Math.min(LOCK,d.sw));
+  // throttle: keep the rears spinning well past road speed
+  const rearV=Math.abs(c.vx*cp-c.vz*sp)+Math.abs(c.r)*c.b;
+  let u=rearV+16+10*d.rev+3*Math.sin(time*1.3);if(fl){d.flipT-=dt;u=rearV+4;}
+  tyres(dt,want,Math.min(48,u));}
+function placeCar(){const c=Math.cos(C.psi),s=Math.sin(C.psi);
+  car.position.set(C.x-CGX*c,0,C.z+CGX*s);car.rotation.y=C.psi;S.yaw=C.psi;S.w=C.r;}
 function toWorld(lx,lz){const c=Math.cos(S.yaw),s=Math.sin(S.yaw);return[car.position.x+lx*c+lz*s,car.position.z-lx*s+lz*c];}
 const BOUND={x0:-24,x1:24,z0:-HALF+5.6,z1:HALF-5.6};
 function simulate(dt){
-  time+=dt;
-  // the pivot follows the target on a soft spring; left alone it wanders so the rings overlap
-  const wx=S.tx+1.1*Math.sin(time*.23)+.5*Math.sin(time*.61+1),wz=S.tz+.8*Math.cos(time*.19)+.35*Math.sin(time*.53);
-  const k=pressed?7:2.2,dx=(pressed?S.tx:wx)-S.cx,dz=(pressed?S.tz:wz)-S.cz;
-  S.vx+=(dx*k*k-2*k*S.vx)*dt;S.vz+=(dz*k*k-2*k*S.vz)*dt;
-  const sp=Math.hypot(S.vx,S.vz),cap=7;if(sp>cap){S.vx*=cap/sp;S.vz*=cap/sp;}
-  S.cx+=S.vx*dt;S.cz+=S.vz*dt;
-  S.rev+=((pressed?1:0)-S.rev)*Math.min(1,dt*(pressed?1.5:.8));
-  const wt=S.dir*(2.75+.35*Math.sin(time*.8)+.2*Math.sin(time*2.3)+1.1*S.rev);
-  S.w+=(wt-S.w)*Math.min(1,dt*3);
-  S.yaw+=S.w*dt;
+  time+=dt;S.rev+=((pressed?1:0)-S.rev)*Math.min(1,dt*(pressed?1.5:.8));
+  for(let i=0;i<4;i++)driver(dt/4);
   placeCar();}
 const prevW=wheels.map(()=>({x:null,z:null}));
-// One steering rack turns both front wheels together. Lock is limited (about 17° at the wheel);
-// in a donut the driver holds opposite lock, so the fronts sit near full lock and scrub a little.
-const LOCK=.3,ANTI=.06;let rack=0;
+const sm=v=>Math.max(0,Math.min(1,v));
 function wheelsAndEffects(dt){
   const cy=Math.cos(S.yaw),sy=Math.sin(S.yaw);
-  // steer angle from the travel direction of the front axle centre
-  {const [ax,az]=toWorld(FA,0),pa=prevW.axle||(prevW.axle={x:ax,z:az});
-   const vx=(ax-pa.x)/dt,vz=(az-pa.z)/dt,lvx=vx*cy-vz*sy,lvz=vx*sy+vz*cy;pa.x=ax;pa.z=az;
-   let a=Math.atan2(-lvz,Math.abs(lvx)+1e-4);if(lvx<0)a=-a;
-   a=Math.max(-LOCK,Math.min(LOCK,a));rack+=(a-rack)*Math.min(1,dt*8);}
   wheels.forEach((w,i)=>{
-    const [wx,wz]=toWorld(w.x,w.z),pr=prevW[i];
+    const p=w.p,[wx,wz]=toWorld(w.x,w.z),pr=prevW[i];
     if(pr.x===null){pr.x=wx;pr.z=wz;}
-    const vx=(wx-pr.x)/dt,vz=(wz-pr.z)/dt,lvx=vx*cy-vz*sy,spd=Math.hypot(vx,vz);
-    if(w.front){
-      // outer wheel (the one on the side the wheels point away from) turns slightly more: anti-Ackermann
-      const outer=Math.sign(rack)===Math.sign(w.z);
-      w.ang=rack*(1+(outer?ANTI:-ANTI)*.5);w.steer.rotation.y=w.ang;
-      w.spin.rotation.x+=Math.sign(lvx||1)*spd/w.r*dt;
-    }else w.spin.rotation.x+=(55+15*S.rev)*dt; // wheelspin
-    // marks along the path: a dense core and a faint smear either side
+    if(w.front)w.steer.rotation.y=p.ang;
+    w.spin.rotation.x+=p.spin*dt;
+    // marks only where the tyre slides: a dense core and a faint smear either side
     const dist=Math.hypot(wx-pr.x,wz-pr.z),n=Math.min(16,Math.ceil(dist/.055));
-    const yawW=S.yaw+(w.front?w.ang:0);
-    for(let j=1;j<=n;j++){const t=j/n,x=pr.x+(wx-pr.x)*t,z=pr.z+(wz-pr.z)*t;
-      if(w.front)stamp(x,z,yawW,w.w*.9,.24,.07);
-      else{stamp(x,z,yawW,w.w,.26,.3+.08*S.rev);if(j%2)stamp(x,z,yawW,w.w*1.7,.3,.035);}}
-    if(!w.front){
-      // smoke: the spinning tyre throws burning rubber backwards off the contact patch
-      const bx=-cy,bz=sy;                                   // car's backward direction in the world
-      const rate=(40+36*S.rev)*dt;let m=Math.floor(rate)+(rnd()<rate%1?1:0);
+    const yawW=S.yaw+p.ang,ka=w.front?sm((p.slip-.5)/2.5):sm((p.slip-1)/12);
+    if(ka>0)for(let j=1;j<=n;j++){const t=j/n,x=pr.x+(wx-pr.x)*t,z=pr.z+(wz-pr.z)*t;
+      if(w.front)stamp(x,z,yawW,w.w*.9,.24,.08*ka);
+      else{stamp(x,z,yawW,w.w,.26,(.3+.08*S.rev)*ka);if(j%2)stamp(x,z,yawW,w.w*1.7,.3,.035*ka);}}
+    // smoke: the tyre burns while it slips and throws the rubber back off the contact patch
+    const ks=w.front?0:sm((p.slip-3)/14)*1.3;
+    if(ks>0){const bx=-cy,bz=sy,rate=(30+26*S.rev)*ks*dt;let m=Math.floor(rate)+(rnd()<rate%1?1:0);
       while(m--){const j=rnd(),jet=1.2+rnd()*3.2,side=(rnd()-.5)*1.6;
-        emit(wx-vx*dt*j+bx*.35+(rnd()-.5)*.25,.32+rnd()*.3,wz-vz*dt*j+bz*.35+(rnd()-.5)*.25,
-          vx*.55+bx*jet+sy*side,.25+rnd()*.6,vz*.55+bz*jet+cy*side,
-          1.0+rnd()*.5,3+rnd()*2.8,4+rnd()*4,.5+.12*S.rev,0);}}
+        emit(wx-p.vcx*dt*j+bx*.35+(rnd()-.5)*.25,.32+rnd()*.3,wz-p.vcz*dt*j+bz*.35+(rnd()-.5)*.25,
+          p.vcx*.55+bx*jet+sy*side,.25+rnd()*.6,p.vcz*.55+bz*jet+cy*side,
+          1.0+rnd()*.5,3.4+rnd()*3.4,4+rnd()*4,(.29+.07*S.rev)*Math.min(1,ks),0);}}
     pr.x=wx;pr.z=wz;});
-  const rollT=-S.dir*.035*(Math.abs(S.w)/3),pitchT=.012+.006*S.rev;
-  S.roll+=(rollT-S.roll)*Math.min(1,dt*5);S.pitch+=(pitchT-S.pitch)*Math.min(1,dt*5);
+  // body roll and pitch from the real accelerations
+  const aF=C.ax*cy-C.az*sy,aR=C.ax*sy+C.az*cy;
+  S.roll+=(Math.max(-.05,Math.min(.05,.0042*aR))-S.roll)*Math.min(1,dt*5);
+  S.pitch+=(.008+Math.max(-.02,Math.min(.02,.0018*aF))-S.pitch)*Math.min(1,dt*5);
   body.rotation.set(S.roll+Math.sin(time*61)*.002,0,S.pitch+Math.sin(time*47)*.0015);
   body.position.y=.004*Math.sin(time*73);}
 
@@ -472,9 +496,7 @@ function aim(e){const b=r.domElement.getBoundingClientRect();ndc.set((e.clientX-
   ray.setFromCamera(ndc,cam);if(!ray.ray.intersectPlane(plane,hit))return;
   S.tx=Math.max(BOUND.x0,Math.min(BOUND.x1,hit.x));S.tz=Math.max(BOUND.z0,Math.min(BOUND.z1,hit.z));
   ring.position.x=S.tx;ring.position.z=S.tz;ringT=0;}
-function flip(){S.dir*=-1;const p=pivotLocal(),c=Math.cos(S.yaw),sn=Math.sin(S.yaw);
-  S.cx=car.position.x+p.x*c+p.z*sn;S.cz=car.position.z-p.x*sn+p.z*c;
-  S.tx=Math.max(BOUND.x0,Math.min(BOUND.x1,S.cx));S.tz=Math.max(BOUND.z0,Math.min(BOUND.z1,S.cz));S.vx=S.vz=0;}
+function flip(){S.dir*=-1;S.flipT=.7;S.tx=Math.max(BOUND.x0,Math.min(BOUND.x1,S.cx));S.tz=Math.max(BOUND.z0,Math.min(BOUND.z1,S.cz));}
 let lastTap={t:0,x:0,y:0};
 box.addEventListener('pointerdown',e=>{const now=performance.now();
   if(now-lastTap.t<320&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<40){lastTap.t=0;flip();return;}
@@ -541,7 +563,7 @@ function frame(now){
   key.target.position.copy(car.position);key.position.copy(car.position).add(KEYOFF);
   ringT+=dt;ring.material.opacity=Math.max(0,.6*(1-ringT/.9));ring.scale.setScalar(1+ringT*.5);
   render(dt);requestAnimationFrame(frame);}
-if(location.hash==='#debug')window.__d={cam,car,S,wheels,r,scene,render,smokeScene,ring,fence,posts};
+if(location.hash==='#debug')window.__d={cam,car,S,C,wheels,r,scene,render,smokeScene,ring,fence,posts};
 ready.then(()=>{loadEl.style.opacity=0;last=performance.now();requestAnimationFrame(frame);},()=>{loadEl.textContent='모델을 불러오지 못했습니다';});
 }
 </script>
