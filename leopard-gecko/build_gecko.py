@@ -109,9 +109,18 @@ _cx = np.concatenate([[0], np.cumsum(_dx[:-1])])
 _cy = np.concatenate([[0], np.cumsum(_dy[:-1])])
 
 
+_TAIL = None      # (s where the photo-traced tail starts, its arc-length grid, its points)
+
+
 def spine(s):
     s = np.asarray(s, float)
-    return np.stack([np.interp(s, _sf, _cx), np.interp(s, _sf, _cy), ZC(s)], -1)
+    C = np.stack([np.interp(s, _sf, _cx), np.interp(s, _sf, _cy), ZC(s)], -1)
+    if _TAIL is not None:
+        s0, sg, pts = _TAIL
+        Tc = np.stack([np.interp(s, sg, pts[:, k]) for k in range(3)], -1)
+        w = smooth(s0, s0 + .8, s)[..., None]
+        C = C * (1 - w) + Tc * w
+    return C
 
 
 def frame(s):
@@ -222,6 +231,73 @@ print('fitting outline to the photo…')
 fit_outline()
 
 
+def trace_tail():
+    """the tail's centre line in the photo (skeleton of the mask past the hips), lifted to 3D:
+    each photo point keeps its pixel, and the depth toward the camera grows along the tail until
+    the tail is as long as the model's"""
+    global _TAIL
+    from skimage.morphology import skeletonize
+    from scipy.interpolate import splprep, splev
+    import collections
+    t = PF.MASK.copy(); t[:, :194] = False
+    lab, _ = ndimage.label(t)
+    t = lab == np.argmax(np.bincount(lab.ravel())[1:]) + 1
+    S = 4
+    tu = np.kron(t, np.ones((S, S), bool))
+    tu = ndimage.binary_opening(ndimage.gaussian_filter(tu.astype(float), 2) > .5, iterations=2)
+    sk = skeletonize(tu)
+    pts = set(zip(*np.nonzero(sk)))
+    start = min(pts, key=lambda p: (p[1] - 196 * S) ** 2 + (p[0] - 72 * S) ** 2)
+    prev = {start: None}; q = collections.deque([start])
+    while q:
+        p = q.popleft()
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                nb = (p[0] + dy, p[1] + dx)
+                if nb in pts and nb not in prev:
+                    prev[nb] = p; q.append(nb)
+    end = max(prev, key=lambda p: p[0])
+    path = []; p = end
+    while p:
+        path.append(p); p = prev[p]
+    path = np.array(path[::-1], float)
+    cx, cy = (path[:, 1] + .5) / S, (path[:, 0] + .5) / S
+    s_a = PF.S_TB - 1.0
+    ss = np.linspace(s_a, PF.S_TB - .2, 12)
+    bx, by, _ = PF.project(spine(ss))
+    k = cx > bx[-1] + 5
+    # the skeleton stops one radius short of the tip: carry it on along its last direction
+    d = np.array([cx[-1] - cx[-12], cy[-1] - cy[-12]]); d /= np.linalg.norm(d)
+    ex, ey = cx[-1] + d[0] * 2.5, cy[-1] + d[1] * 2.5
+    xs = np.concatenate([bx, cx[k], [ex]]); ys = np.concatenate([by, cy[k], [ey]])
+    w = np.ones(len(xs)); w[:len(bx)] = 6; w[-1] = 6
+    tck, _ = splprep([xs, ys], w=w, s=len(xs) * .35)
+    x, y = splev(np.linspace(0, 1, 2000), tck)
+    li = np.concatenate([[0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
+    tt = li / li[-1]
+    Y0 = spine(s_a)[1]
+
+    def lift(Ym):
+        Y = Y0 + Ym * smooth(.12, .78, tt)
+        return np.stack([-(x - PF.XS) * PF.K, Y, ((PF.YG - y) * PF.K + Y * PF.SE) / PF.CE], -1)
+
+    def length(P):
+        return np.linalg.norm(np.diff(P, axis=0), axis=1).sum()
+
+    target = LEN - s_a
+    lo, hi = 0.0, 30.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if length(lift(mid)) < target else (lo, mid)
+    P = lift(lo)
+    sg = s_a + np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    _TAIL = (s_a, sg, P)
+    print(f'  tail traced from the photo: {li[-1]:.0f} px long, curls {lo:.1f} cm toward the camera')
+
+
+trace_tail()
+
+
 def near_theta(s, y_px):
     """loft angle on the camera side whose projected point lands on photo row y_px"""
     th = np.linspace(np.pi * .5, np.pi * 1.5, 721)
@@ -266,6 +342,36 @@ def body_disp(s, c, sn):
     return d
 
 
+class Warp:
+    """a smooth displacement field over a part's (u, v) parameters, v periodic; fitted so that
+    the outline seen through the photo's camera lands on the photo's outline"""
+
+    def __init__(self, nu, nv):
+        self.nu, self.nv = nu, nv
+        self.g = np.zeros((nu, nv, 3))
+
+    def __call__(self, u, v):
+        fu = np.clip(np.asarray(u, float), 0, 1) * (self.nu - 1)
+        fv = (np.asarray(v, float) % 1.0) * self.nv
+        i0 = np.clip(np.floor(fu).astype(int), 0, self.nu - 2)
+        a = (fu - i0)[:, None]
+        j0 = np.floor(fv).astype(int) % self.nv
+        b = (fv - np.floor(fv))[:, None]
+        j1 = (j0 + 1) % self.nv
+        g = self.g
+        return (1 - a) * ((1 - b) * g[i0, j0] + b * g[i0, j1]) + a * ((1 - b) * g[i0 + 1, j0] + b * g[i0 + 1, j1])
+
+
+WB = Warp(480, 96)
+MESH_RES = {'body': (300, 80), 'limb': (56, 28), 'toe': (26, 12)}
+
+
+def bodycurve(t):
+    # denser stations at snout and around the head
+    s = t + .06 * np.sin(2 * np.pi * t) / (2 * np.pi) * 0
+    return np.interp(t, [0, .1, .2, .55, 1], [0, .055, .14, .5, 1])
+
+
 def body_eval(u, v):
     s = np.clip(u, 0, 1) * LEN
     P0, c, sn = body_raw(s, v)
@@ -279,7 +385,7 @@ def body_eval(u, v):
     T, _, _ = frame(s)
     N = np.where((s < .01)[:, None], -T, N)
     N = np.where((s > LEN - .01)[:, None], T, N)
-    P = P0 + body_disp(s, c, sn)[:, None] * N
+    P = P0 + body_disp(s, c, sn)[:, None] * N + WB(u, v)
     return P, dict(s=s, c=c, sn=sn, dors=spow(sn, .8))
 
 
@@ -328,6 +434,7 @@ class Tube:
         self.flat = pchip(flat) if flat else (lambda t: np.ones_like(t))
         self.cap0, self.cap1 = cap0, cap1
         self.kind, self.side = kind, side
+        self.W = None
 
     def raw(self, u, v):
         u = np.clip(u, 0, 1)
@@ -346,6 +453,8 @@ class Tube:
         P = self.raw(u, v)
         uu = np.clip(u, 2e-3, 1 - 2e-3)
         Nm = unit(np.cross(self.raw(uu + e, v) - self.raw(uu - e, v), self.raw(uu, v + e) - self.raw(uu, v - e)))
+        if self.W is not None:
+            P = P + self.W(u, v)
         return P, dict(u=u, N=Nm)
 
 
@@ -358,14 +467,21 @@ def joints(px, lat):
     return [PF.unproject(x, y, Y) for (x, y), Y in zip(px, lat)]
 
 
-def leg_set(px, lat, toe_tips, toe_dy, palm_z, rad, toe_rad, mirror=False, kind='arm'):
+def leg_set(px, lat, toe_tips, toe_dy, palm_z, rad, toe_rad, mirror=False, kind='arm', far_tips=None):
     J = joints(px, lat)
     J[-1][2] = palm_z
     palm = J[-1]
     tips = []
     for (tx, ty), dy in zip(toe_tips, toe_dy):
         dX = -(tx - px[-1][0]) * PF.K
-        tips.append(palm + np.array([dX, dy, 0]))
+        if mirror and far_tips is not None:
+            # seen on the far side: unproject there, then into the near-side frame that is mirrored below
+            fx, fy = far_tips[len(tips)]
+            tips.append(PF.unproject(fx, fy, -palm[1] - dy) * [1, -1, 1])
+        elif mirror:
+            tips.append(palm + np.array([dX, dy, -.045]))
+        else:
+            tips.append(PF.unproject(tx, ty, palm[1] + dy))      # the tip lands on its photo pixel
     if mirror:
         J = [j * [1, -1, 1] for j in J]
         tips = [t * [1, -1, 1] for t in tips]
@@ -374,10 +490,8 @@ def leg_set(px, lat, toe_tips, toe_dy, palm_z, rad, toe_rad, mirror=False, kind=
     ts = []
     for tp in tips:
         d = unit((tp - palm) * [1, 1, 0])
-        Lk = np.linalg.norm((tp - palm)[:2])
         base = palm + d * .06
-        pts = [base + [0, 0, .02], base + d * Lk * .35 + [0, 0, .03], base + d * Lk * .75 + [0, 0, -.015],
-               base + d * Lk + [0, 0, -.045]]
+        pts = [base + [0, 0, .02], base + (tp - base) * .35 + [0, 0, .03], base + (tp - base) * .75 + [0, 0, .01], tp]
         ts.append(Tube(pts, toe_rad, flat=[(0, 1.5), (.85, 1.25), (1, 1.4)], cap0=.05, cap1=.02, kind='toe'))
     return limb, ts
 
@@ -390,14 +504,15 @@ def lat_at(s, extra):
 S_SH, S_HP = px_to_s(104), px_to_s(168)
 FRONT = dict(px=[(104, 58), (102, 70), (94, 83), (90, 90)],
              lat=[lat_at(S_SH, -.55), lat_at(S_SH, .7), lat_at(S_SH, 1.0), lat_at(S_SH, 1.1)],
-             toe_tips=[(79, 88), (83, 93), (88, 95), (95, 94), (99, 90)], toe_dy=[-.32, .02, .3, .5, .55],
+             toe_tips=[(77, 88.5), (80, 93.5), (89.5, 97.5), (97, 94.5), (99.5, 92.5)], toe_dy=[-.32, .02, .3, .5, .55],
              palm_z=.11, rad=[(0, .62), (.3, .52), (.55, .44), (.8, .28), (1, .2)],
              toe_rad=[(0, .072), (.35, .06), (.7, .05), (.85, .043), (.93, .03), (1, .012)], kind='arm')
 # the far front leg is a step ahead of the near one; its joints are read on the photo too
 FRONT_FAR_PX = [(98, 58), (82, 65), (73, 74), (68, 78)]
+FRONT_FAR_TOES = [(61.5, 79.5), (63, 74.5), (68.5, 80.5), (74, 80), (77.5, 80.5)]
 HIND = dict(px=[(170, 57), (171, 70), (169, 85), (166, 91)],
             lat=[lat_at(S_HP, -.6), lat_at(S_HP, .9), lat_at(S_HP, 1.2), lat_at(S_HP, 1.3)],
-            toe_tips=[(152, 89), (158, 94), (166, 96), (174, 94), (178, 91)], toe_dy=[-.3, .15, .45, .52, .38],
+            toe_tips=[(149, 88.5), (153, 94), (167, 98.5), (179, 95.5), (184.5, 92)], toe_dy=[-.3, .15, .45, .52, .38],
             palm_z=.12, rad=[(0, .75), (.3, .6), (.58, .48), (.82, .3), (1, .21)],
             toe_rad=[(0, .078), (.35, .064), (.7, .053), (.85, .045), (.93, .032), (1, .012)], kind='leg')
 
@@ -414,6 +529,7 @@ for spec in (FRONT, HIND):
             # leg_set works on near-side pixels: re-project the far joints as if mirrored to the near side
             sp['px'] = [tuple(np.array(PF.project(j * [1, -1, 1])[:2]).tolist()) for j in J]
             sp['toe_tips'] = [(x + dx, y) for x, y in spec['toe_tips']]
+            sp['far_tips'] = FRONT_FAR_TOES
         l, ts = leg_set(**sp, mirror=mirror)
         limbs.append(l)
         toes += ts
@@ -482,6 +598,152 @@ class Lid:
 
 
 
+
+# ---------------------------------------------------------------- outline matched to the photo, pixel by pixel
+# Every part gets a smooth displacement field. Each round: rasterise the whole model through the
+# photo's camera, find the vertices that lie on the model's outline, move them in the image plane
+# onto the photo's outline (signed distance to the photo mask), and spread the move smoothly
+# over the part. Repeat until the outlines coincide.
+SS = 4                                               # raster supersampling
+# the photo's outline to sub-pixel precision: its alpha matte, upsampled, cut at one half
+_al = PF.alpha_matte()
+_yy, _xx = np.mgrid[0:PF.PH * SS, 0:PF.PW * SS]
+_M4 = ndimage.map_coordinates(_al, [(_yy + .5) / SS - .5, (_xx + .5) / SS - .5], order=1, mode='nearest') > .5
+DP = (ndimage.distance_transform_edt(~_M4) - ndimage.distance_transform_edt(_M4)) / SS   # photo px, + outside
+_dps = ndimage.gaussian_filter(DP, 1.5)
+GDP = np.stack(np.gradient(_dps), -1)               # d/drow, d/dcol
+GDP /= np.maximum(np.linalg.norm(GDP, axis=-1, keepdims=True), 1e-6)
+UP_IMG = np.array([0, -PF.SE, PF.CE])               # model direction that moves a point up the image
+
+
+def warp_parts():
+    """(name, surface function, its warp, the output mesh's u samples, its v count)"""
+    out = [('body', lambda u, v: body_eval(u, v)[0], WB, bodycurve(np.linspace(0, 1, MESH_RES['body'][0] + 1)),
+            MESH_RES['body'][1])]
+    for t in limbs:
+        t.W = Warp(72, 36)
+        out.append(('limb', lambda u, v, t=t: t.eval(u, v)[0], t.W, np.linspace(0, 1, MESH_RES['limb'][0] + 1),
+                    MESH_RES['limb'][1]))
+    for t in toes:
+        t.W = Warp(28, 12)
+        out.append(('toe', lambda u, v, t=t: t.eval(u, v)[0], t.W, np.linspace(0, 1, MESH_RES['toe'][0] + 1),
+                    MESH_RES['toe'][1]))
+    return out
+
+
+def sample(img, x, y):
+    return ndimage.map_coordinates(img, [y * SS - .5, x * SS - .5], order=1, mode='nearest')
+
+
+def raster_parts(parts, extra=()):
+    im = Image.new('L', (PF.PW * SS, PF.PH * SS), 0)
+    dr = ImageDraw.Draw(im)
+    grids = []
+    for name, f, W_, us, nv in parts:
+        nu = len(us)
+        U, V = np.meshgrid(us, np.arange(nv) / nv, indexing='ij')
+        P = f(U.ravel(), V.ravel())
+        x, y, _ = PF.project(P)
+        X, Y = (x * SS).reshape(nu, nv), (y * SS).reshape(nu, nv)
+        P3 = P.reshape(nu, nv, 3)
+        Pu = np.gradient(P3, axis=0)
+        Pv = np.roll(P3, -1, axis=1) - np.roll(P3, 1, axis=1)
+        Nn = np.cross(Pu, Pv)
+        Nn *= np.sign(np.sum(Nn * (P3 - P3.mean(1, keepdims=True)), -1, keepdims=True) + 1e-12)
+        Nn = Nn.reshape(-1, 3)
+        # outward normal in the image: (drow, dcol)
+        Nn = unit(Nn)
+        nimg = np.stack([-(Nn @ UP_IMG), -Nn[:, 0]], -1)
+        side = np.linalg.norm(nimg, axis=-1)            # 1 on the rim, 0 facing the camera
+        nimg = nimg / np.maximum(side, 1e-9)[:, None] * (side > .75)[:, None]
+        for i in range(nu - 1):
+            for j in range(nv):
+                j1 = (j + 1) % nv
+                dr.polygon([(X[i, j], Y[i, j]), (X[i + 1, j], Y[i + 1, j]), (X[i + 1, j1], Y[i + 1, j1]),
+                            (X[i, j1], Y[i, j1])], fill=255)
+        grids.append((x, y, nimg, U.ravel(), V.ravel()))
+    for P, I in extra:
+        x, y, _ = PF.project(P)
+        for t in I:
+            dr.polygon([(x[t[0]] * SS, y[t[0]] * SS), (x[t[1]] * SS, y[t[1]] * SS), (x[t[2]] * SS, y[t[2]] * SS)], fill=255)
+    m4 = np.asarray(im) > 127
+    m1 = m4.reshape(PF.PH, SS, PF.PW, SS).mean((1, 3)) > .5
+    return m4, m1, grids
+
+
+def iou(m1, cov=None):
+    if cov is not None:            # soft: per-pixel coverage against the photo's alpha matte
+        return 1 - np.abs(cov - _al).sum() / np.maximum(cov, _al).sum()
+    return (m1 & PF.MASK).sum() / max(1, (m1 | PF.MASK).sum())
+
+
+def spread(num, den, sig):
+    """Shepard-style spreading over a (u, v) grid, periodic in v"""
+    mode = ('nearest', 'wrap')
+    n = np.stack([ndimage.gaussian_filter(num[..., k], sig, mode=mode) for k in range(3)], -1)
+    d = ndimage.gaussian_filter(den, sig, mode=mode)
+    peak = 1 / (math.sqrt(2 * math.pi) * max(sig))          # a line of rim nodes, about this dense
+    conf = np.clip(d / (.6 * peak), 0, 1)
+    return n / np.maximum(d, 1e-9)[..., None], conf
+
+
+def fit_warp(iters=40):
+    parts = warp_parts()
+    best = (-1, None)
+    for it in range(iters):
+        m4, m1, grids = raster_parts(parts)
+        sc = iou(m1, m4.reshape(PF.PH, SS, PF.PW, SS).mean((1, 3)))
+        if sc > best[0]:
+            best = (sc, [p[2].g.copy() for p in parts])
+        if it % 5 == 0 or it == iters - 1:
+            print(f'  outline match {it}: soft IoU {sc:.4f}, binary IoU {iou(m1):.4f}, photo only {int((PF.MASK & ~m1).sum())} px, '
+                  f'model only {int((~PF.MASK & m1).sum())} px')
+        DM = (ndimage.distance_transform_edt(~m4) - ndimage.distance_transform_edt(m4)) / SS
+        for (name, f, W_, _, _), (x, y, nimg, uu, vv) in zip(parts, grids):
+            dm = sample(DM, x, y)
+            rim = (np.abs(dm) < .4) & (np.abs(nimg).sum(-1) > 0)
+            dp = sample(DP, x, y)
+            # along the outline's own outward normal: a thin toe widens or narrows instead of sliding.
+            # A vertex just inside the model's outline compares with the photo at the same offset.
+            mv = -np.clip(dp - dm, -3, 3)[:, None] * nimg              # (drow, dcol) toward the photo outline
+            D = (-PF.K * mv[:, 1])[:, None] * np.array([1, 0, 0]) + (-PF.K * mv[:, 0])[:, None] * UP_IMG
+            D[~rim] = 0
+            # onto the warp's grid, bilinearly
+            num = np.zeros((W_.nu, W_.nv, 3)); den = np.zeros((W_.nu, W_.nv))
+            fu = np.clip(uu, 0, 1) * (W_.nu - 1)
+            i0 = np.clip(np.floor(fu).astype(int), 0, W_.nu - 2); a_ = fu - i0
+            fv = (vv % 1.0) * W_.nv
+            j0 = np.floor(fv).astype(int) % W_.nv; b_ = fv - np.floor(fv); j1 = (j0 + 1) % W_.nv
+            r = rim.astype(float)
+            for ii_, jj_, ww in ((i0, j0, (1 - a_) * (1 - b_)), (i0, j1, (1 - a_) * b_),
+                                 (i0 + 1, j0, a_ * (1 - b_)), (i0 + 1, j1, a_ * b_)):
+                np.add.at(num, (ii_, jj_), (ww * r)[:, None] * D)
+                np.add.at(den, (ii_, jj_), ww * r)
+            fine = (1.2, 1.2) if name == 'body' else (1.0, 1.0)
+            wide = (8, 10) if name == 'body' else (3, 6)
+            i1, c1 = spread(num, den, fine)
+            i2, c2 = spread(num, den, wide)
+            inc = c1[..., None] * i1 + (1 - c1[..., None]) * c2[..., None] * i2
+            W_.g += .6 * inc
+            if name == 'toe':
+                n_ = np.linalg.norm(W_.g, axis=-1, keepdims=True)
+                W_.g *= np.minimum(1, .25 / np.maximum(n_, 1e-9))
+            # the ends of each part are single points: one displacement for the whole ring
+            W_.g[0] = W_.g[0].mean(0); W_.g[-1] = W_.g[-1].mean(0)
+    for p, g in zip(parts, best[1]):
+        p[2].g = g
+    print(f'  outline match best: soft IoU {best[0]:.4f}')
+    return parts
+
+
+print('matching the outline to the photo…')
+WPARTS = fit_warp(int(os.environ.get('WARP_ITERS', 80)))
+if os.environ.get('GEO_ONLY'):
+    m4, m1, _ = raster_parts(WPARTS)
+    vis = np.zeros(PF.MASK.shape + (3,), np.uint8) + 30
+    vis[PF.MASK & m1] = 235; vis[PF.MASK & ~m1] = (230, 40, 40); vis[~PF.MASK & m1] = (50, 90, 240)
+    Image.fromarray(vis).resize((PF.PW * 4, PF.PH * 4), Image.NEAREST).save(os.path.join(HERE, 'renders', 'fit_diff.png'))
+    sys.exit(0)
 
 eyes = [Eye('near'), Eye('far')]
 lids = [Lid(e) for e in eyes]
@@ -789,7 +1051,7 @@ def photo_at(P, N, tag):
         return np.zeros((len(P), 3)), np.zeros(len(P))
     vm = ndimage.map_coordinates(valid_map(tag), [y - .5, x - .5], order=1, mode='constant', cval=0)
     dd = ndimage.map_coordinates(DEPTH_S, [y - .5, x - .5], order=1, mode='nearest')
-    w = vm * smooth(.16, .07, np.abs(dd - d)) * smooth(.3, .55, N @ VIEW)
+    w = vm * smooth(.16, .07, np.abs(dd - d)) * smooth(.45, .7, N @ VIEW)
     col = np.stack([ndimage.map_coordinates(PF.PHOTO[..., k], [y - .5, x - .5], order=3, mode='nearest')
                     for k in range(3)], -1)
     return np.clip(col, 0, 1), w
@@ -820,6 +1082,8 @@ def shade(kind, obj, P, info, key=None):
         s, d, c, sn = info['s'], info['dors'], info['c'], info['sn']
         # the photo barely sees the crown of the head: carry the upper side's colour over it
         sn_c = np.where(s < 4.5, np.minimum(sn, .42 + .4 * smooth(3.5, 4.5, s)), sn)
+        # nor the top of the back (its top row of pixels mixes in the outline): use the upper flank's colour
+        sn_c = np.minimum(sn_c, .5)
         # the snout's front and top: the photo shows only its side, so take the colour from just behind
         s_c = np.where(sn_c > -.1, np.maximum(s, .55), s)
         base = lookup(BODY_COL, S_BINS, SN_BINS, s_c, sn_c)
@@ -898,9 +1162,11 @@ for i in range(20):
     rects[('toe', i)] = ((i % 10) * 204, 1536 + (i // 10) * 112, 204, 112)
 for i in range(2):
     rects[('lid', i)] = (i * 1024, 1760, 1024, 96)
+    rects[('eye', i)] = (i * 1024, 1856, 1024, 192)
 
 part_list = [('body', None, 'body')] + [('limb', t, ('limb', i)) for i, t in enumerate(limbs)] + \
-            [('toe', t, ('toe', i)) for i, t in enumerate(toes)] + [('lid', l, ('lid', i)) for i, l in enumerate(lids)]
+            [('toe', t, ('toe', i)) for i, t in enumerate(toes)] + [('lid', l, ('lid', i)) for i, l in enumerate(lids)] + \
+            [('eye', e, ('eye', i)) for i, e in enumerate(eyes)]
 
 albedo = np.zeros((H, W, 3)); albedo[:] = srgb((238, 230, 228))
 normal = np.zeros((H, W, 3)); normal[:] = (.5, .5, 1)
@@ -912,14 +1178,200 @@ def to_uv(key, u, v):
     return np.stack([(x0 + PAD + u * (w - 2 * PAD)) / W, (y0 + PAD + v * (h - 2 * PAD)) / H], -1)
 
 
+def eye_shade(info):
+    """silver-grey iris with a dark net and a slit pupil, for the parts of the eye the photo does not show"""
+    x, y, z = info['x'], info['y'], info['z']
+    rr = np.where(z > 0, np.sqrt(x * x + y * y), 1)
+    p3 = np.stack([x * 6, y * 6, np.zeros_like(x)], -1)
+    vein, vein2 = fbm(p3, 4), fbm(p3 * 2.2 + 9, 3)
+    iris = mix(srgb((84, 86, 74)), srgb((124, 122, 104)), smooth(.25, .85, rr))
+    net = smooth(.06, .0, np.abs(vein - .5)) + .7 * smooth(.05, 0, np.abs(vein2 - .5))
+    iris = mix(iris, srgb((52, 46, 44)), np.clip(net, 0, 1) * .7)
+    iris = mix(iris, srgb((60, 54, 50)), smooth(.62, .9, rr))
+    pup = np.abs(x) / (.06 * np.sqrt(np.clip(1 - (y / .78) ** 2, 0, 1)) + 1e-6)
+    return mix(iris, srgb((24, 22, 20)), smooth(1.15, .9, pup) * (z > 0) * .85)
+
+
+# ---- the photo is the colour of everything its camera sees
+# Every texel the photo's camera sees takes the photo's colour at its pixel, times a per-pixel
+# lighting correction (reference/color_corr4.npy) that the render-and-compare loop (match_loop.py)
+# refines until a render through that camera reproduces the photo. Texels on the hidden side take
+# the colour of their mirror image when the camera sees that.
+def to_lin(c):
+    c = np.clip(c, 0, 1)
+    return np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+
+
+def to_srgb(c):
+    c = np.clip(c, 0, 1)
+    return np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055)
+
+
+_inner = ndimage.binary_erosion(PF.MASK, iterations=1)
+_idx = ndimage.distance_transform_edt(~_inner, return_distances=False, return_indices=True)
+PHOTO_EXT = PF.PHOTO[_idx[0], _idx[1]]                # gecko colours carried past the outline (no sky in them)
+CORR4_PATH = os.path.join(HERE, 'reference', 'color_corr4.npy')
+CORR4 = np.load(CORR4_PATH) if os.path.exists(CORR4_PATH) else np.ones((PF.PH * SS, PF.PW * SS, 3))
+MASK_DIL = ndimage.binary_dilation(PF.MASK, iterations=1)
+
+
+T4 = PF.target4(SS)
+
+
+def photo_color(x, y):
+    """the photo (4x, gecko colours carried past the outline) at photo pixel coordinates"""
+    return np.stack([ndimage.map_coordinates(T4[..., k], [y * SS - .5, x * SS - .5], order=1, mode='nearest')
+                     for k in range(3)], -1)
+
+
+def light_corr(x, y):
+    """the render-and-compare loop's lighting correction at photo pixel coordinates (linear factor)"""
+    return np.stack([ndimage.map_coordinates(CORR4[..., k], [y * SS - .5, x * SS - .5], order=1, mode='nearest')
+                     for k in range(3)], -1)
+
+
+def grid_normals(Pg):
+    """outward normals of a texel grid (rows = v around, columns = u along)"""
+    Pu = np.gradient(Pg, axis=1)
+    Pv = np.roll(Pg, -1, axis=0) - np.roll(Pg, 1, axis=0)
+    Nn = unit(np.cross(Pu, Pv))
+    ctr = Pg.mean(0, keepdims=True)
+    return Nn * np.sign(np.sum(Nn * (Pg - ctr), -1, keepdims=True) + 1e-12)
+
+
 print('baking textures…')
+GEOM = {}
 for kind, obj, key in part_list:
     x0, y0, w, h = rects[key]
     jj, ii = np.meshgrid(np.arange(h), np.arange(w), indexing='ij')
     u = np.clip((ii + .5 - PAD) / (w - 2 * PAD), 0, 1).ravel()
     v = ((jj + .5 - PAD) / (h - 2 * PAD)).ravel() % 1.0
     P, info = part_eval(kind, obj, u, v)
-    col, hgt, rough = shade(kind, obj, P, info, key)
+    GEOM[key] = (P, info, grid_normals(P.reshape(h, w, 3)).reshape(-1, 3))
+
+# depth buffer of the photo's camera at the raster's resolution, from every texel
+ZB = np.full((PF.PH * SS, PF.PW * SS), -1e9)
+for key, (P, info, N) in GEOM.items():
+    x, y, d = PF.project(P)
+    xi, yi = np.floor(x * SS).astype(int), np.floor(y * SS).astype(int)
+    ok = (xi >= 0) & (xi < PF.PW * SS) & (yi >= 0) & (yi < PF.PH * SS)
+    np.maximum.at(ZB, (yi[ok], xi[ok]), d[ok])
+_empty = ZB < -1e8
+ZB = np.where(_empty, ndimage.maximum_filter(ZB, 3), ZB)
+# how fast depth changes across one raster pixel: a steep surface needs a looser depth test
+_zp = np.where(ZB < -1e8, np.nan, ZB)
+_sl = np.zeros_like(ZB)
+for ax in (0, 1):
+    for sh in (1, -1):
+        dd = np.abs(np.roll(_zp, sh, axis=ax) - _zp)
+        _sl = np.fmax(_sl, np.nan_to_num(dd, nan=0))
+ZTOL = .02 + np.minimum(1.2 * _sl, .25)
+
+
+def seen(P, N):
+    """1 where the photo's camera sees this point (and the photo shows gecko there)"""
+    x, y, d = PF.project(P)
+    xi, yi = np.floor(x * SS).astype(int), np.floor(y * SS).astype(int)
+    ok = (xi >= 0) & (xi < PF.PW * SS) & (yi >= 0) & (yi < PF.PH * SS)
+    c = N @ VIEW
+    vis = np.zeros(len(P), bool)
+    # (a texel a hair past edge-on still shows on the outline: the mesh's facets are not the texels)
+    vis[ok] = (c[ok] > -.15) & (d[ok] >= ZB[yi[ok], xi[ok]] - ZTOL[yi[ok], xi[ok]])
+    vis &= MASK_DIL[np.clip(np.floor(y).astype(int), 0, PF.PH - 1), np.clip(np.floor(x).astype(int), 0, PF.PW - 1)]
+    return vis, x, y, c
+
+
+# The viewer's light falling on a surface facing N (model space), per channel, as three.js computes it
+# (legacy light units): key light, hemisphere light, and the room environment as a constant fitted to
+# what the render-and-compare loop measured where the camera faces the surface.
+_KEY = unit(np.array([-.2, -.35, 1.0]))               # viewer: key light at (-.2, 1, .35) in glTF axes
+_SKY, _GND = np.ones(3), srgb((232, 216, 200)) ** 2.2
+
+
+def light_model(N, env):
+    hemi = mix(_GND, _SKY, .5 + .5 * N[:, 2]) * 1.15
+    return np.clip(N @ _KEY, 0, None)[:, None] * 1.0 + hemi + env
+
+
+_fx, _fy, _fl, _fc = [], [], [], []
+for key, (P, info, N) in GEOM.items():
+    vd_, x_, y_, c_ = seen(P, N)
+    m_ = vd_ & (c_ > .7)
+    if m_.sum():
+        _fl.append(light_model(N[m_], 0)); _fc.append(light_corr(x_[m_], y_[m_]))
+_fl, _fc = np.vstack(_fl), np.vstack(_fc)
+ENV = np.median(1 / np.maximum(_fc, 1e-3) - _fl, axis=0)
+print(f'  environment light fitted from the photo match: {np.round(ENV, 3)}')
+
+MIR = np.array([1, -1, 1])
+NPX = PF.PH * SS * PF.PW * SS
+SHARE = np.zeros(NPX); SN = np.zeros(NPX)
+BAKE = {}
+for kind, obj, key in part_list:
+    x0, y0, w, h = rects[key]
+    P, info, N = GEOM[key]
+    if kind == 'eye':
+        col, hgt, rough = eye_shade(info), np.zeros(len(P)), np.full(len(P), .15)
+    else:
+        col, hgt, rough = shade(kind, obj, P, info, key)
+
+    def feather(wt, r):
+        wt = wt.reshape(h, w)
+        return np.maximum(wt, smooth(.05, .5, ndimage.gaussian_filter(wt, r, mode=('wrap', 'nearest')))).ravel()
+
+    # hidden side: the mirror image's colour (photo times its correction), feathered at its edge;
+    # only for parts that mirror the camera side's (body, far hind leg and its toes, far eye): the far
+    # front leg stands differently and the tail curls, so their mirror images are something else
+    vm, xm, ym, cm = seen(P * MIR, N * MIR)
+    if not (key == 'body' or key in (('limb', 3), ('eye', 1), ('lid', 1)) or (kind == 'toe' and key[1] >= 15)):
+        vm = np.zeros_like(vm)
+    wm = feather(vm * smooth(.45, .7, cm), 3)
+    pm = to_srgb(to_lin(photo_color(xm, ym)) * light_corr(xm, ym))
+    col = mix(col, pm, wm)
+    # seen side: the photo's own pattern where the camera faces the surface. Where it looks at it
+    # edge-on (top of the back, front of the snout) one photo pixel covers a long strip; there the
+    # pattern stays the build's and takes the photo's colour only at a coarse scale.
+    vd, xd, yd, cd = seen(P, N)
+    wp = feather(vd * smooth(.1, .3, cd), 2)
+    pc = to_lin(photo_color(xd, yd))
+    base = to_lin(col)
+    # edge-on but seen: keep the build's pattern, give it the photo's colour at a coarse scale
+    wv = feather(vd.astype(float), 3)
+
+    def blur(f):
+        return np.stack([ndimage.gaussian_filter(f[:, c].reshape(h, w), (8, 4), mode=('wrap', 'nearest')).ravel()
+                         for c in range(3)], -1)
+
+    # (in albedo: the photo's colour divided by the light the viewer puts on this surface)
+    q = pc / np.maximum(light_model(N, ENV), .05)
+    wb = np.maximum(blur(wv[:, None].repeat(3, 1)), 1e-4)
+    ratio = np.clip((blur(q * wv[:, None]) / wb) / np.maximum(blur(base * wv[:, None]) / wb, .004), .25, 4)
+    # brightness mostly, and kept moderate: these texels are also what other views see of the back
+    tot = np.clip(ratio, 1e-3, None)
+    lum = np.exp(np.log(tot).mean(-1, keepdims=True))
+    tot = np.clip(lum, .5, 2) * np.clip(tot / lum, .85, 1.18)
+    base = mix(base, base * tot, wv * (1 - wp))
+    base = mix(base, pc, wp)
+    # facing the camera: the photo times the loop's per-pixel lighting correction, so that a render
+    # through the photo's camera gives the photo back. Edge-on texels keep only the coarse colour match:
+    # a per-pixel correction there would paint each pixel's value along a long strip of surface.
+    base = base * (1 + wp[:, None] * (light_corr(xd, yd) - 1))
+    xi, yi = np.floor(xd * SS).astype(int), np.floor(yd * SS).astype(int)
+    pix = np.where(vd & (xi >= 0) & (xi < PF.PW * SS) & (yi >= 0) & (yi < PF.PH * SS), yi * PF.PW * SS + xi, -1)
+    ok = pix >= 0
+    np.add.at(SHARE, pix[ok], wp[ok])
+    np.add.at(SN, pix[ok], 1)
+    hgt = hgt * (1 - wp) * (1 - .5 * wm)
+    BAKE[key] = (base, hgt, rough)
+
+# where the photo's own colours make up what the camera sees (the loop only corrects those pixels)
+np.save(os.path.join(HERE, 'renders', 'photo_share4.npy'),
+        (SHARE / np.maximum(SN, 1)).reshape(PF.PH * SS, PF.PW * SS).astype(np.float32))
+for kind, obj, key in part_list:
+    x0, y0, w, h = rects[key]
+    base, hgt, rough = BAKE[key]
+    col = to_srgb(np.clip(base, 0, 1))
+    P = GEOM[key][0]
     albedo[y0:y0 + h, x0:x0 + w] = col.reshape(h, w, 3)
     rough_img[y0:y0 + h, x0:x0 + w] = rough.reshape(h, w)
     Hm = hgt.reshape(h, w)
@@ -931,24 +1383,6 @@ for kind, obj, key in part_list:
     gy = np.where(dPr > 2e-4, np.gradient(Hm, axis=0) / dPr, 0)
     nrm = unit(np.stack([np.clip(gx, -1.2, 1.2), np.clip(gy, -1.2, 1.2), np.ones_like(Hm)], -1))
     normal[y0:y0 + h, x0:x0 + w] = nrm * .5 + .5
-
-# eye: u = angle from the front (0..pi), v = around. Silver-grey iris with a dark net, slit pupil
-EW = EH = 512
-jj, ii = np.meshgrid(np.arange(EH), np.arange(EW), indexing='ij')
-th = (jj + .5) / EH * np.pi
-ph = 2 * np.pi * (ii + .5) / EW
-x, y = np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph)
-rr = np.where(th < np.pi / 2, np.sin(th), 1)
-p3 = np.stack([x.ravel() * 6, y.ravel() * 6, np.zeros(x.size)], -1)
-vein = fbm(p3, 4).reshape(x.shape)
-vein2 = fbm(p3 * 2.2 + 9, 3).reshape(x.shape)
-iris = mix(srgb((84, 86, 74)), srgb((124, 122, 104)), smooth(.25, .85, rr))
-net = smooth(.06, .0, np.abs(vein - .5)) + .7 * smooth(.05, 0, np.abs(vein2 - .5))
-iris = mix(iris, srgb((52, 46, 44)), np.clip(net, 0, 1) * .7)
-iris = mix(iris, srgb((60, 54, 50)), smooth(.62, .9, rr))
-pup = np.abs(x) / (.06 * np.sqrt(np.clip(1 - (y / .78) ** 2, 0, 1)) + 1e-6)
-iris = mix(iris, srgb((24, 22, 20)), smooth(1.15, .9, pup) * (th < np.pi / 2) * .85)
-eye_img = np.clip(iris, 0, 1)
 
 
 # ---------------------------------------------------------------- meshes
@@ -1000,21 +1434,16 @@ def grid_mesh(kind, obj, nu, nv, key=None, ucurve=None, flip=False):
     return P, N, UV, idx
 
 
-def bodycurve(t):
-    # denser stations at snout and around the head
-    s = t + .06 * np.sin(2 * np.pi * t) / (2 * np.pi) * 0
-    return np.interp(t, [0, .1, .2, .55, 1], [0, .055, .14, .5, 1])
-
-
 meshes = []
-meshes.append(grid_mesh('body', None, 300, 80, 'body', ucurve=bodycurve))
+meshes.append(grid_mesh('body', None, *MESH_RES['body'], 'body', ucurve=bodycurve))
 for i, t in enumerate(limbs):
-    meshes.append(grid_mesh('limb', t, 56, 28, ('limb', i)))
+    meshes.append(grid_mesh('limb', t, *MESH_RES['limb'], ('limb', i)))
 for i, t in enumerate(toes):
-    meshes.append(grid_mesh('toe', t, 26, 12, ('toe', i)))
+    meshes.append(grid_mesh('toe', t, *MESH_RES['toe'], ('toe', i)))
 for i, l in enumerate(lids):
     meshes.append(grid_mesh('lid', l, 72, 14, ('lid', i)))
-eye_meshes = [grid_mesh('eye', e, 40, 56) for e in eyes]
+for i, e in enumerate(eyes):
+    meshes.append(grid_mesh('eye', e, 40, 56, ('eye', i)))
 
 
 def merge(ms):
@@ -1025,7 +1454,6 @@ def merge(ms):
 
 
 skin = merge(meshes)
-eyem = merge(eye_meshes)
 
 
 # ---------------------------------------------------------------- check against the photo
@@ -1039,21 +1467,18 @@ def raster(P, I, scale=4):
     return np.asarray(im.resize((PF.PW, PF.PH), Image.BILINEAR)) > 127
 
 
-model_mask = raster(skin[0], skin[3]) | raster(eyem[0], eyem[3])
+model_mask = raster(skin[0], skin[3])
 ref = PF.MASK.copy()
-crop = np.zeros_like(ref); crop[:, :PF.X_TB + 1] = True
-crop[90:, 180:] = False          # the tail tip hangs over the rock's edge, which is not modelled
-a, b = ref & crop, model_mask & crop
+a, b = ref, model_mask
 iou = (a & b).sum() / max(1, (a | b).sum())
 vis = np.zeros(ref.shape + (3,), np.uint8) + 30
 vis[a & b] = (235, 235, 235); vis[a & ~b] = (230, 40, 40); vis[~a & b] = (50, 90, 240)
-vis[:, PF.X_TB + 1:] //= 3
 Image.fromarray(vis).resize((PF.PW * 4, PF.PH * 4), Image.NEAREST).save(os.path.join(HERE, 'renders', 'fit_diff.png'))
-print(f'silhouette vs photo (up to column {PF.X_TB}): IoU {iou:.3f}, photo only {int((a & ~b).sum())} px, '
+print(f'silhouette vs photo (whole gecko): IoU {iou:.3f}, photo only {int((a & ~b).sum())} px, '
       f'model only {int((~a & b).sum())} px')
 
 # centre on the ground: lowest point at z=0, middle of the footprint at origin; glTF is Y-up
-allP = np.vstack([skin[0], eyem[0]])
+allP = skin[0]
 zmin = allP[:, 2].min()
 cx, cy = (allP[:, 0].max() + allP[:, 0].min()) / 2, (allP[:, 1].max() + allP[:, 1].min()) / 2
 
@@ -1077,9 +1502,8 @@ mr = np.zeros((H, W, 3))
 mr[..., 1] = rough_img
 images = [img_bytes(albedo, 'JPEG', quality=92, subsampling=0),
           img_bytes(normal, 'PNG', optimize=True),
-          img_bytes(mr, 'JPEG', quality=90),
-          img_bytes(eye_img, 'JPEG', quality=94, subsampling=0)]
-mimes = ['image/jpeg', 'image/png', 'image/jpeg', 'image/jpeg']
+          img_bytes(mr, 'JPEG', quality=90)]
+mimes = ['image/jpeg', 'image/png', 'image/jpeg']
 
 blob = bytearray()
 views, accessors = [], []
@@ -1108,7 +1532,7 @@ def add_acc(arr, typ, comp, target, minmax=False):
 
 
 prims = []
-for (P, N, UV, I), mat in ((skin, 0), (eyem, 1)):
+for (P, N, UV, I), mat in ((skin, 0),):
     Pg, Ng = to_gltf(P, N)
     ip = add_acc(Pg, 'VEC3', 5126, 34962, True)
     inn = add_acc(Ng, 'VEC3', 5126, 34962)
@@ -1122,6 +1546,7 @@ for b, m in zip(images, mimes):
 
 gltf = {
     'asset': {'version': '2.0', 'generator': 'build_gecko.py'},
+    'extensionsUsed': ['KHR_materials_specular'],
     'scene': 0,
     'scenes': [{'nodes': [0]}],
     'nodes': [{'name': 'LeopardGecko', 'mesh': 0}],
@@ -1129,11 +1554,11 @@ gltf = {
     'materials': [
         {'name': 'Skin', 'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}, 'metallicFactor': 0.0,
                                                   'roughnessFactor': 1.0, 'metallicRoughnessTexture': {'index': 2}},
-         'normalTexture': {'index': 1, 'scale': 1.0}},
-        {'name': 'Eye', 'pbrMetallicRoughness': {'baseColorTexture': {'index': 3}, 'metallicFactor': 0.0,
-                                                 'roughnessFactor': 0.06}},
+         'normalTexture': {'index': 1, 'scale': 1.0},
+         # gecko skin is matte: little specular, so dark marks stay as dark as in the photo
+         'extensions': {'KHR_materials_specular': {'specularFactor': 0.02}}},
     ],
-    'textures': [{'source': i, 'sampler': 0} for i in range(4)],
+    'textures': [{'source': i, 'sampler': 0} for i in range(3)],
     'samplers': [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 33071, 'wrapT': 33071}],
     'images': img_entries,
     'accessors': accessors,
@@ -1149,8 +1574,8 @@ with open(out, 'wb') as f:
     f.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob)))
     f.write(struct.pack('<II', len(js), 0x4E4F534A)); f.write(js)
     f.write(struct.pack('<II', len(blob), 0x004E4942)); f.write(blob)
-nv = len(skin[0]) + len(eyem[0])
-nt = len(skin[3]) + len(eyem[3])
+nv = len(skin[0])
+nt = len(skin[3])
 print(f'wrote {out}: {os.path.getsize(out) / 1e6:.2f} MB, {nv} verts, {nt} tris')
 PF.save_camera([cx, cy, zmin], os.path.join(HERE, 'renders', 'camera.json'))
 Image.fromarray((albedo * 255).astype(np.uint8)).save(os.path.join(HERE, 'renders', 'albedo.jpg'), quality=85)

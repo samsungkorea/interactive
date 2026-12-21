@@ -26,6 +26,21 @@ big = np.asarray(_im) > 127
 _bx = np.array([108, 115, 122, 130, 138, 146, 154, 161.]); _by = np.array([71, 73, 74.5, 76, 77.5, 78.5, 79, 79.])
 for _x in range(108, 162):
     big[int(round(np.interp(_x, _bx, _by))):, _x] = False
+# under the hips the mask has run into the shadow on the rock: the belly and tail base end here
+_im = Image.fromarray((big * 255).astype(np.uint8)); _d = ImageDraw.Draw(_im)
+_d.polygon([(174, 84), (186, 85), (196, 86), (201, 89), (203, 96), (204, 106), (178, 112), (174, 112)], fill=0)
+big = np.asarray(_im) > 127
+# toes: pale lines on the rock around each foot, brighter than the rock around them
+lum = im.mean(-1)
+med = ndimage.median_filter(lum, size=11)
+toe = np.zeros_like(big)
+for x0, y0, x1, y1 in [(74, 83, 103, 98), (54, 74, 80, 83), (145, 83, 186, 99)]:
+    box = np.zeros_like(big); box[y0:y1, x0:x1] = True
+    toe |= box & (lum > med + 14) & ~big
+lab, n = ndimage.label(toe)
+for i in range(1, n + 1):
+    if (lab == i).sum() >= 2:
+        big |= lab == i
 Image.fromarray((big * 255).astype(np.uint8)).save(os.path.join(HERE, 'side_mask.png'))
 cols = {}
 for x in range(W):
@@ -43,5 +58,4 @@ vis = (im * .35).astype(np.uint8)
 vis[big] = (np.array([255, 255, 255]) * .4 + im[big] * .6).astype(np.uint8)
 for x, (t, bt) in cols.items():
     vis[t, x] = (255, 0, 0); vis[bt, x] = (0, 120, 255)
-Image.fromarray(vis).resize((W * 4, H * 4), Image.NEAREST).save('/tmp/claude-0/s/517490529632/scratchpad/mask_vis.png')
 print(W, H, len(cols))

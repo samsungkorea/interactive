@@ -34,7 +34,7 @@ button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 <script>
 {
 // camera of the reference photo the model was fitted to (renders/camera.json)
-const PC={XS:28,K:0.08289473684210526,E:0.20943951023931956,YG:88.7,PW:235,PH:132,offset:[-9.346339382856689,1.6501574594704485,-0.001922821221585047]};
+const PC={XS:28,K:0.08289473684210526,E:0.20943951023931956,YG:88.7,PW:235,PH:132,offset:[-8.490340993673254,2.004234093086632,-1.3806102846725727]};
 const box=document.getElementById('v'),load=document.getElementById('load');
 const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
 r.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -42,8 +42,8 @@ r.outputEncoding=THREE.sRGBEncoding;
 box.appendChild(r.domElement);
 const scene=new THREE.Scene();
 scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironment(),.04).texture;
-const key=new THREE.DirectionalLight(0xffffff,.8);key.position.set(-.2,1,.35);scene.add(key);
-scene.add(new THREE.HemisphereLight(0xffffff,0xe8d8c8,.9));
+const key=new THREE.DirectionalLight(0xffffff,1.0);key.position.set(-.2,1,.35);scene.add(key);
+scene.add(new THREE.HemisphereLight(0xffffff,0xe8d8c8,1.15));
 const cam=new THREE.PerspectiveCamera(30,1,.001,50);
 const ctl=new THREE.OrbitControls(cam,r.domElement);
 ctl.enableDamping=true;ctl.dampingFactor=.08;
@@ -59,10 +59,12 @@ document.getElementById('reset').addEventListener('click',()=>go('home'));
 document.getElementById('photo').addEventListener('click',()=>go('photo'));
 const got=g=>{
   const m=g.scene;scene.add(m);
-  m.traverse(o=>{if(o.material)o.material.envMapIntensity=.7});
+  m.traverse(o=>{if(o.material){o.material.envMapIntensity=.7;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
   const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
-  const d=Math.max(s.x,s.z)/(2*Math.tan(cam.fov*Math.PI/360))*(cam.aspect<1?1.6:1);
-  views.home={tgt:c.clone(),pos:c.clone().add(new THREE.Vector3(.55,.5,.85).normalize().multiplyScalar(d))};
+  fit();
+  // the whole gecko across the narrower side of the screen (portrait phones too)
+  const d=Math.max(s.x,s.z)/(2*Math.tan(cam.fov*Math.PI/360))/Math.min(1,cam.aspect)*1.05;
+  views.home={tgt:c.clone(),pos:c.clone().add(new THREE.Vector3(.5,.42,-.85).normalize().multiplyScalar(d))};
   // the photo's camera: looks from the gecko's right, tilted down by E
   const {K,E,XS,YG,PW,PH,offset:[ox,oy,oz]}=PC;
   const X0=-(PW/2-XS)*K,vv=(YG-PH/2)*K;
@@ -77,7 +79,7 @@ const got=g=>{
 fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader();
 // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
-gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/77e13271f7575c677ac6109e4d418835',got,prog,fail));
+gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/40b6867a27de7ac0155f12dea825f8b1',got,prog,fail));
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{

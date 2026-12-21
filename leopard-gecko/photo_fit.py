@@ -97,3 +97,45 @@ def save_camera(offset, out):
     model (X,Y,Z) -> glTF (X, Z, -Y), then minus offset (already in metres)."""
     json.dump({'XS': XS, 'K': K, 'E': E, 'YG': YG, 'PW': PW, 'PH': PH, 'offset': list(map(float, offset))},
               open(out, 'w'))
+
+
+def target4(S=4, rounds=6):
+    """the photo at S times its resolution, gecko colours carried past the outline (no sky in them:
+    the photo's own blur tints the outermost two pixels with the background), built so that averaging
+    each SxS block gives back the photo's pixel exactly (back-projection)"""
+    inner = ndimage.binary_erosion(MASK, iterations=2)
+    idx = ndimage.distance_transform_edt(~inner, return_distances=False, return_indices=True)
+    ext = PHOTO[idx[0], idx[1]]
+    yy, xx = np.mgrid[0:PH * S, 0:PW * S]
+    py, px = (yy + .5) / S - .5, (xx + .5) / S - .5
+    up = np.stack([ndimage.map_coordinates(ext[..., k], [py, px], order=3, mode='nearest') for k in range(3)], -1)
+    for _ in range(rounds):
+        down = up.reshape(PH, S, PW, S, 3).mean((1, 3))
+        up = np.clip(up + np.repeat(np.repeat(ext - down, S, 0), S, 1), 0, 1)
+    return up
+
+
+def background():
+    """the photo with the gecko painted out: every gecko pixel takes the nearest background colour"""
+    out = ndimage.binary_dilation(MASK, iterations=2)
+    idx = ndimage.distance_transform_edt(out, return_distances=False, return_indices=True)
+    return PHOTO[idx[0], idx[1]]
+
+
+def alpha_matte():
+    """how much of each photo pixel the gecko covers: 1 inside, 0 outside, and on the outline the
+    mix of the gecko's colour just inside and the background's just outside that gives the pixel"""
+    inner = ndimage.binary_erosion(MASK, iterations=1)
+    idx = ndimage.distance_transform_edt(~inner, return_distances=False, return_indices=True)
+    fg = PHOTO[idx[0], idx[1]]
+    bg = background()
+    band = ndimage.binary_dilation(MASK, iterations=1) & ~inner
+    d = fg - bg
+    dd = np.sum(d * d, -1)
+    a = np.clip(np.sum((PHOTO - bg) * d, -1) / np.maximum(dd, 1e-6), 0, 1)
+    alpha = MASK.astype(float)
+    # only against the sky, where the background is smooth and far from the gecko's colours
+    sky = (bg[..., 2] > bg[..., 0] + .03)
+    use = band & (dd > .05) & sky
+    alpha[use] = a[use]
+    return alpha

@@ -1,3 +1,5 @@
 __pycache__/
 renders/photo_map.npz
 renders/cam_render.png
+renders/comp.npy
+renders/photo_share4.npy
