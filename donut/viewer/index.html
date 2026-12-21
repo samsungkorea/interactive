@@ -121,13 +121,13 @@ function worldVar(mat,kind){
         diffuseColor.rgb*=.78+.42*mac+.12*(mic-.5);
         ${kind==='track'?`
         // rubber laid down along the racing line and in the grid slots
-        float groove=exp(-pow((vW.z-.0)/3.6,2.))*.22+exp(-pow((abs(vW.z)-4.4)/1.1,2.))*.16;
+        float groove=exp(-pow((vW.z-.0)/3.6,2.))*.22+exp(-pow((abs(vW.z)-4.)/1.1,2.))*.16;
         groove*=.6+.8*fbm(vec2(vW.x*.05,vW.z*.8));
         diffuseColor.rgb*=1.-groove;
         // launch rubber in each grid slot: the rear tyres spin up from about 4.9 m behind the front line
         float sd=vW.z<0.?1.:-1.,u=mod(${(POLE+4).toFixed(2)}-vW.x+(sd>0.?0.:-8.),16.)-4.;
         float lat=exp(-pow((abs(abs(vW.z)-${COLZ.toFixed(2)})-.8)/.19,2.));
-        float lch=smoothstep(5.2,4.75,u)*(smoothstep(-3.5,4.6,u)*.75+.45*smoothstep(4.2,4.7,u))*lat;
+        float lch=smoothstep(3.95,3.55,u)*(smoothstep(-3.5,3.5,u)*.75+.45*smoothstep(3.1,3.5,u))*lat;
         lch*=step(vW.x,${(POLE+4).toFixed(2)})*(.5+.9*fbm(vec2(vW.x*1.6,vW.z*11.)));
         diffuseColor.rgb*=1.-.5*clamp(lch,0.,1.);
         // sealed cracks
@@ -155,22 +155,25 @@ for(const s of[-1,1]){flat(X1-X0,RUN,tealM,0,s*(HALF+RUN/2));flat(X1-X0,.22,pain
 // pit-side concrete near the camera
 const conc=asphaltSet(X1-X0,30);
 flat(X1-X0,30,worldVar(new THREE.MeshStandardMaterial({color:0x8f8c85,map:conc.grain,normalMap:conc.normalMap,roughness:.9,envMapIntensity:.3}),'conc'),0,HALF+RUN+15);
-// starting grid, as painted on F1 circuits: slots 8 m apart, alternating sides (16 m to the car ahead on the
-// same side). Each slot: a white bracket across the front, its short legs pointing back down the grid, and a thin
-// yellow guide line continuing from the front edge toward the centre of the track. Cars race toward +x.
-const GRIDW=2.9,LW=.12,LEG=.75,COLZ=4.4,START=26,POLE=START-6;
-const gridMs=[];
-function strip(m,sx,sz,px,pz){const o=new THREE.Mesh(new THREE.PlaneGeometry(sx,sz),m);o.rotation.x=-Math.PI/2;o.position.set(px,.003,pz);o.receiveShadow=true;scene.add(o);}
+// starting grid, as painted on F1 circuits: positions 8 m apart on alternating sides (16 m to the car ahead
+// on the same side). Each position is marked across the track at the line of the car's front axle: a yellow line
+// that runs from beyond the centreline across the slot, and over it a short white bracket, narrower than the car,
+// centred on the slot with its little legs pointing back down the grid. Pole sits just behind a chequered start
+// line. Cars race toward +x.
+const BRW=1.9,LW=.12,LEG=.36,COLZ=4.0,POLE=20,START=POLE+1.7;
+function strip(m,sx,sz,px,pz,y=.003){const o=new THREE.Mesh(new THREE.PlaneGeometry(sx,sz),m);o.rotation.x=-Math.PI/2;o.position.set(px,y,pz);o.receiveShadow=true;scene.add(o);}
+const paintTop=paint.clone();paintTop.polygonOffsetFactor=paintTop.polygonOffsetUnits=-6;
 function gridSlot(xf,zc){
-  const s=Math.sign(zc),zIn=zc-s*GRIDW/2,zOut=zc+s*GRIDW/2;
-  strip(paint,LW,GRIDW,xf-LW/2,zc);                                  // front line
-  for(const z of[zIn,zOut])strip(paint,LEG,LW,xf-LEG/2,z-s*LW/2*(z===zIn?-1:1)); // legs
-  const yl=4.1;strip(yellow,.09,yl,xf-LW/2,zIn-s*yl/2);}            // guide line toward the centre
+  const s=Math.sign(zc),zA=-s*1.5,zB=zc+s*(BRW/2+.8);               // yellow: 1.5 m past the centreline → just past the bracket
+  strip(yellow,LW,Math.abs(zB-zA),xf,(zA+zB)/2);
+  strip(paintTop,LW+.01,BRW,xf,zc,.006);                                   // bracket front line
+  for(const e of[-1,1])strip(paintTop,LEG,LW,xf-LEG/2+LW/2,zc+e*(BRW/2-LW/2),.006); // legs, pointing back
+}
 for(let k=0;k<20;k++)gridSlot(POLE-8*k,k%2?COLZ:-COLZ);
-// start line: a chequered band across the track ahead of pole
-const chq=canvasTex(1024,64,(g,w,h)=>{const n=36,c=w/n;for(let i=0;i<n;i++)for(let j=0;j<2;j++){g.fillStyle=(i+j)%2?'#141414':'#ecebe6';g.fillRect(i*c,j*h/2,c,h/2);}});
-const chqM=new THREE.MeshStandardMaterial({map:chq,normalMap:lineN,roughness:.6,envMapIntensity:.6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-{const o=new THREE.Mesh(new THREE.PlaneGeometry(2*HALF-.5,1),chqM);o.rotation.set(-Math.PI/2,0,Math.PI/2);o.position.set(START+.5,.003,0);o.receiveShadow=true;scene.add(o);}
+// start line: a narrow chequered band, two rows of small squares, right across the track
+const chq=canvasTex(2048,64,(g,w,h)=>{const n=60,c=w/n;for(let i=0;i<n;i++)for(let j=0;j<2;j++){g.fillStyle=(i+j)%2?'#121212':'#ecebe6';g.fillRect(i*c,j*h/2,c,h/2);}});
+const chqM=new THREE.MeshStandardMaterial({map:chq,normalMap:lineN,roughness:.62,envMapIntensity:.5,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+{const o=new THREE.Mesh(new THREE.PlaneGeometry(2*HALF-.44,.6),chqM);o.rotation.set(-Math.PI/2,0,Math.PI/2);o.position.set(START+.3,.003,0);o.receiveShadow=true;scene.add(o);}
 
 // ---------- barriers, fence, grandstand ----------
 function canvasTex(w,h,draw,rep){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);
