@@ -1,0 +1,3 @@
+__pycache__/
+renders/photo_map.npz
+renders/cam_render.png
