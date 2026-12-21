@@ -31,7 +31,7 @@ def to_srgb(c):
 
 target = PF.target4(SS)
 # the build colours texels with exactly this target; the render should show it back
-path = os.path.join(HERE, 'reference', 'color_corr4.npy')
+path = os.path.join(HERE, 'reference', os.environ.get('CORR', 'color_corr_rig.npy'))
 corr = np.load(path) if os.path.exists(path) else np.ones_like(target)
 # the screenshot's colour is the model's own where it covers part of a pixel; only pixels whose colour
 # is the photo's own are corrected (edge-on surfaces carry the build's pattern instead)
@@ -39,7 +39,7 @@ share = np.load(os.path.join(HERE, 'renders', 'photo_share4.npy'))
 ok = (alpha > .3) & (share > .5)
 ratio = (to_lin(target) + 2e-3) / (to_lin(rgb) + 2e-3)
 step = np.where(ok[..., None], ratio, 1.0)
-corr = np.clip(corr * step, .1, 12)
+corr = np.clip(corr * step, .6, 1.8)
 # pixels the render does not fully cover keep the correction of their covered neighbours
 filled = ok.copy()
 idx2 = ndimage.distance_transform_edt(~filled, return_distances=False, return_indices=True)
