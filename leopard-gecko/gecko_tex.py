@@ -122,6 +122,10 @@ def texel_geometry(G, sf, rect, R, T, step=4):
         N[bad] = unit(P[bad] - ctr[bad] + 1e-9)
     Pp = G.skin_points(P, J, W, R, T)
     Np = G.skin_normals(N, J, W, R)
+    mg = getattr(G, 'MORPH', {}).get(sf['key'])
+    if mg is not None:            # the photo pose's corrective shape (grid indexed [u, v])
+        uu, vv = U.ravel() * (mg.shape[0] - 1), V.ravel() * (mg.shape[1] - 1)
+        Pp = Pp + np.stack([ndimage.map_coordinates(mg[..., k], [uu, vv], order=1, mode='nearest') for k in range(3)], -1)
     # texel centres in this grid's coordinates
     ii, jj = np.meshgrid(np.arange(w), np.arange(h), indexing='xy')
     cx = ii / (w - 1) * (gw - 1); cy = jj / (h - 1) * (gh - 1)
@@ -419,7 +423,7 @@ def bake(G):
             have = gw.sum(0) > 3
             cols = np.arange(A.shape[1])
             ref = np.stack([np.interp(cols, cols[have], ref[have, k]) for k in range(3)], -1)
-            ref = ndimage.gaussian_filter1d(ref, 12, axis=0, mode='nearest')
+            ref = ndimage.gaussian_filter1d(ndimage.median_filter(ref, size=(61, 1), mode='nearest'), 25, axis=0, mode='nearest')
             top = smooth(-.1, .35, sn) * (1 - np.clip(W * 1.6, 0, 1))
             fill = mix(fill, np.broadcast_to(ref[None], fill.shape), top)
             # the snout tip: the photo sees it edge on

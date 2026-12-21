@@ -90,15 +90,16 @@ SHAPE.update(_FIT.get('shape', {}))
 def B(s):
     """half height (back) of the cross-section"""
     return np.interp(s, _s, _Bs) * (1 + (SHAPE['tail'] - 1) * smooth(_S_T0 - .6, _S_T0 + .6, s))
-# half width from the literature's proportions (the side photo shows no width): head flat and
-# broadest at the temples, narrowing to an obtusely pointed snout; trunk about as wide as deep;
-# the fat tail base broader than deep
-RATIO = pchip([(0, 1.05), (.6, 1.0), (1.4, 1.12), (2.2, 1.26), (3.1, 1.26), (3.9, 1.1), (5.0, 1.0), (7, .93),
-               (11.5, .93), (12.8, 1.08), (15, 1.15), (18, 1.1), (LEN, 1.0)])
+# half width, measured on the top-view reference photo (reference/top_photo.jpg) as a fraction of the
+# snout-vent length: head broadest at the temples (0.21) over a clearly narrower neck (0.14), trunk
+# widest behind its middle (0.245), narrow hips (0.18), the tail tapering from 0.17
+WIDTH = pchip([(0, .10), (1.0, .15), (2.0, .19), (3.1, .212), (4.16, .19), (5.0, .142), (6.5, .172), (9.0, .232),
+               (10.5, .245), (12.3, .178), (13.6, .168), (15.5, .155), (18, .125), (21, .085), (23.5, .045), (LEN, .02)])
+SVL_CM = 12.6
 
 
 def A(s):
-    return B(s) * RATIO(s)
+    return WIDTH(np.asarray(s, float)) * SVL_CM / 2
 
 
 EXP = _along(F['EXP'])      # superellipse exponent
@@ -364,11 +365,11 @@ class Tube:
 
 # anatomy (cm): short, slender limbs; the hind leg about a third of the snout-vent length
 LIMB = {
-    'arm': dict(s=S_SH, L=(1.30, 1.42, .50), out=.52, down=.36, upper=(-.2, .85, -.45), heading=(.15, .2),
+    'arm': dict(s=S_SH, L=(1.45, 1.55, .50), out=.62, down=.30, upper=(-.55, .75, -.38), heading=(.8, .35),
                 hand=(.5, .38, -.3), palm_r=.25, toe_L=(.40, .60, .74, .77, .58), toe_ang=(-8, 22, 52, 84, 120),
                 rad=[(0, .66), (.18, .58), (.36, .47), (.5, .40), (.62, .36), (.80, .30), (.9, .25), (1, .21)]),
-    'leg': dict(s=S_HIP, L=(1.62, 1.50, .66), out=.5, down=.38, upper=(.05, .9, -.32), heading=(-.25, .22),
-                hand=(.3, .45, -.3), palm_r=.4, toe_L=(.40, .62, .82, .98, .62), toe_ang=(12, 38, 64, 92, 138),
+    'leg': dict(s=S_HIP, L=(1.85, 1.70, .70), out=.62, down=.30, upper=(.35, .9, -.2), heading=(-.75, .4),
+                hand=(-.05, .6, -.3), palm_r=.4, toe_L=(.40, .62, .82, .98, .62), toe_ang=(12, 38, 64, 92, 138),
                 rad=[(0, .82), (.18, .72), (.36, .58), (.5, .45), (.62, .40), (.80, .32), (.9, .26), (1, .22)]),
 }
 PALM_Z = .12                 # sole centre above the ground
@@ -710,6 +711,9 @@ def body_disp(s, c, sn):
     d += .05 * np.exp(-((s - EYE_S) / .45) ** 2 - ((sn - EYE_SIN) / .3) ** 2) * smooth(.2, .5, side)
     d -= .06 * np.exp(-((s - EAR_S) / .1) ** 2 - ((sn - EAR_SIN) / .1) ** 2) * smooth(.5, .8, side)
     d -= .03 * np.exp(-((s - NOS_S) / .05) ** 2 - ((sn - NOS_SIN) / .1) ** 2) * smooth(.2, .45, side)
+    # the tail's fat segments: shallow grooves between rings about 0.42 cm apart
+    tl = smooth(S_VENT + .3, S_VENT + 1.0, s) * smooth(LEN - .5, LEN - 2.5, s)
+    d -= .035 * tl * (B(s) / 1.6) * smooth(.55, 1.0, np.cos(np.pi * (s - S_VENT) / .42) ** 2)
     # shoulders and hips swell a little where the legs attach
     for s0, l in ((S_SH, 'arm'), (S_HIP, 'leg')):
         d += .08 * np.exp(-((s - s0) / .7) ** 2 - ((sn + .25) / .45) ** 2) * smooth(.4, .8, side)
@@ -885,6 +889,88 @@ def natural_pose():
 R_nat, T_nat = natural_pose()
 
 
+# ================================================================ the photo pose's corrective shape
+# Bones alone bring the gecko into the photo's pose; what the photo still shows differently at its
+# outline (soft tissue, the exact line of a toe) is a corrective shape that only the photo pose
+# blends in, moving the skin within the photo's image plane. The standing pose never sees it.
+def raster_xy(X, Y, I, scale=4):
+    im = Image.new('L', (PF.PW * scale, PF.PH * scale), 0)
+    dr = ImageDraw.Draw(im)
+    X, Y = X * scale, Y * scale
+    for t in I:
+        dr.polygon([(X[t[0]], Y[t[0]]), (X[t[1]], Y[t[1]]), (X[t[2]], Y[t[2]])], fill=255)
+    return np.asarray(im) > 127
+
+
+def sdf(m, scale):
+    """signed distance in photo pixels: positive outside"""
+    return (ndimage.distance_transform_edt(~m) - ndimage.distance_transform_edt(m)) / scale
+
+
+def photo_corrective(parts, rounds=8, sc=4):
+    from scipy.sparse import coo_matrix
+    P = np.vstack([p['P'] for p in parts]); N = np.vstack([p['N'] for p in parts])
+    offs = np.cumsum([0] + [len(p['P']) for p in parts])
+    I = np.vstack([p['I'] + o for p, o in zip(parts, offs[:-1])])
+    J = np.vstack([p['J'] for p in parts]); Wt = np.vstack([p['W'] for p in parts])
+    Pp = skin_points(P, J, Wt, R_ph, T_ph); Np = skin_normals(N, J, Wt, R_ph)
+    # welded vertices (grid seams and poles are one point)
+    key = np.round(P, 5)
+    _, wid, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inv = inv.ravel(); nW = inv.max() + 1
+    e = np.vstack([I[:, [0, 1]], I[:, [1, 2]], I[:, [2, 0]]])
+    e = inv[e]
+    A = coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(nW, nW)).tocsr()
+    A.data[:] = 1
+    deg = np.asarray(A.sum(1)).ravel()
+    # the photo's outline, from the matte (sub-pixel)
+    al = PF.alpha_matte()
+    m4 = ndimage.zoom(al, sc, order=1) > .5
+    phi = sdf(m4, sc)
+    gy, gx = np.gradient(ndimage.gaussian_filter(phi, 1.0))
+    x0, y0, _ = PF.project(Pp)
+    view = np.array([0, PF.CE, PF.SE])
+    graze = np.abs(Np @ view)
+    D = np.zeros((nW, 2))
+    samp = lambda img, x, y: ndimage.map_coordinates(img, [y * sc - .5, x * sc - .5], order=1, mode='nearest')
+    for it in range(rounds):
+        X = x0 + D[inv, 0]; Y = y0 + D[inv, 1]
+        mm = raster_xy(X, Y, I, sc)
+        psi = sdf(mm, sc)
+        f_phi = samp(phi, X, Y); f_psi = samp(psi, X, Y)
+        gxv, gyv = samp(gx, X, Y), samp(gy, X, Y)
+        gn = np.hypot(gxv, gyv) + 1e-9
+        sil = (np.abs(f_psi) < .9) & (graze < .45)
+        step = -np.clip(f_phi, -2.5, 2.5)[:, None] * np.c_[gxv / gn, gyv / gn]
+        # per welded vertex
+        c = np.zeros((nW, 2)); n = np.zeros(nW)
+        np.add.at(c, inv[sil], step[sil]); np.add.at(n, inv[sil], 1)
+        con = n > 0
+        c[con] /= n[con, None]
+        F = np.zeros((nW, 2))
+        for _ in range(150):
+            F = (A @ F) / np.maximum(deg, 1)[:, None]
+            F[con] = c[con]
+        for _ in range(10):
+            F = .5 * F + .5 * (A @ F) / np.maximum(deg, 1)[:, None]
+        D += F
+        iou = (mm & m4).sum() / (mm | m4).sum()
+        print(f'  corrective round {it}: IoU (4x) {iou:.4f}, outline verts {int(con.sum())}, max move {np.abs(D).max():.2f} px')
+    ex = np.array([-PF.K, 0, 0]); ey = PF.K * np.array([0, PF.SE, -PF.CE])
+    dW = D[inv, 0:1] * ex + D[inv, 1:2] * ey            # in the photo pose's world
+    M = np.einsum('nk,nkab->nab', Wt, R_ph[J])
+    dB = np.linalg.solve(M, dW[..., None])[..., 0]     # before skinning
+    # normals of the corrected shape
+    dN = np.zeros_like(N)
+    for p, o in zip(parts, offs[:-1]):
+        q = grid_part(p['key'], p['P'] + dB[o:o + len(p['P'])], p['nu'], p['nv'], p['J'], p['W'])
+        dN[o:o + len(p['P'])] = q['N'] - p['N']
+    return dB, dN, dW, offs
+
+
+MORPH = {}          # part key -> its corrective offsets in the photo pose's world, on the part's grid
+
+
 # ================================================================ texture atlas
 ATLAS_W, ATLAS_H = 2048, 1536
 
@@ -920,7 +1006,10 @@ if __name__ == '__main__' and not os.environ.get('FIT'):
     allP = np.vstack([p['P'] for p in PARTS])
     allI = np.vstack([p['I'] + o for p, o in zip(PARTS, np.cumsum([0] + [len(p['P']) for p in PARTS[:-1]]))])
     allJ = np.vstack([p['J'] for p in PARTS]); allW = np.vstack([p['W'] for p in PARTS])
-    Pp = skin_points(allP, allJ, allW, R_ph, T_ph)
+    dB, dN, dW, OFFS = photo_corrective(PARTS)
+    for p, o in zip(PARTS, OFFS[:-1]):
+        MORPH[p['key']] = dW[o:o + len(p['P'])].reshape(p['nu'] + 1, p['nv'] + 1, 3)
+    Pp = skin_points(allP + dB, allJ, allW, R_ph, T_ph)
     m = raster(Pp, allI)
     m1 = m.reshape(PF.PH, 4, PF.PW, 4).mean((1, 3)) > .5
     ref = PF.MASK
@@ -949,7 +1038,7 @@ if __name__ == '__main__' and not os.environ.get('FIT'):
     origin = [(Pn[:, 0].max() + Pn[:, 0].min()) / 2, (Pn[:, 1].max() + Pn[:, 1].min()) / 2, 0.0]
     gecko_glb.write(os.path.join(HERE, 'leopard_gecko.glb'), SK.names, SK.parent, np.array(SK.bind),
                     {'natural': (R_nat, T_nat), 'photo': (R_ph, T_ph)}, allP, allN, UV, allI,
-                    allJ, allW, images, origin)
+                    allJ, allW, images, origin, morph=('photo', dB, dN))
     print('wrote leopard_gecko.glb', os.path.getsize(os.path.join(HERE, 'leopard_gecko.glb')) // 1024, 'KB; ground min z', round(float(Pn[:, 2].min()), 3))
     PF.save_camera(origin, os.path.join(HERE, 'renders', 'camera.json'))
 

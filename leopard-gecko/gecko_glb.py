@@ -33,10 +33,12 @@ def img_bytes(arr, fmt, **kw):
     return b.getvalue()
 
 
-def write(path, names, parent, bind, poses, P, N, UV, I, J, W, images, origin, scale=.01):
+def write(path, names, parent, bind, poses, P, N, UV, I, J, W, images, origin, scale=.01, morph=None):
     """bind: joint pivots in the bind pose (model cm, bind rotations identity).
     poses: {name: (R world, T world)}, the first one is the nodes' own (default) pose.
-    Vertices P, N in the bind pose. origin: model point that becomes the glTF origin."""
+    Vertices P, N in the bind pose. origin: model point that becomes the glTF origin.
+    morph: optional (pose name, dP, dN): a corrective shape (bind-pose offsets) that the named pose's
+    animation blends in as it plays."""
     o = np.asarray(origin, float)
     to_g = lambda p: ((np.asarray(p) - o) * scale) @ AXES.T
     rot_g = lambda R: AXES @ R @ AXES.T
@@ -69,6 +71,11 @@ def write(path, names, parent, bind, poses, P, N, UV, I, J, W, images, origin, s
              'TEXCOORD_0': acc(UV.astype(np.float32), 'VEC2', 5126, 34962),
              'JOINTS_0': acc(J4, 'VEC4', 5123, 34962), 'WEIGHTS_0': acc(W4, 'VEC4', 5126, 34962)}
     ind = acc(I.astype(np.uint32).ravel(), 'SCALAR', 5125, 34963)
+    targets = None
+    if morph is not None:
+        dPg = ((np.asarray(morph[1]) * scale) @ AXES.T).astype(np.float32)
+        dNg = (np.asarray(morph[2]) @ AXES.T).astype(np.float32)
+        targets = [{'POSITION': acc(dPg, 'VEC3', 5126, 34962, True), 'NORMAL': acc(dNg, 'VEC3', 5126, 34962)}]
 
     # joints: bind rotations identity, so inverse bind = translation by -pivot
     Bg = to_g(bind)
@@ -111,6 +118,9 @@ def write(path, names, parent, bind, poses, P, N, UV, I, J, W, images, origin, s
             ta = np.array([t0[j], t1[j]], np.float32)
             samplers.append({'input': tin, 'output': acc(ta, 'VEC3', 5126), 'interpolation': 'LINEAR'})
             channels.append({'sampler': len(samplers) - 1, 'target': {'node': j + 1, 'path': 'translation'}})
+        if morph is not None and morph[0] == nm:
+            samplers.append({'input': tin, 'output': acc(np.array([0, 1], np.float32), 'SCALAR', 5126), 'interpolation': 'LINEAR'})
+            channels.append({'sampler': len(samplers) - 1, 'target': {'node': 0, 'path': 'weights'}})
         animations.append({'name': nm, 'samplers': samplers, 'channels': channels})
 
     imgs = [{'bufferView': view(b), 'mimeType': m} for b, m in images]
@@ -120,7 +130,9 @@ def write(path, names, parent, bind, poses, P, N, UV, I, J, W, images, origin, s
         'scene': 0, 'scenes': [{'nodes': [0] + roots}],
         'nodes': nodes,
         'skins': [{'joints': list(range(1, nJ + 1)), 'inverseBindMatrices': ibm_acc, 'skeleton': roots[0]}],
-        'meshes': [{'name': 'gecko', 'primitives': [{'attributes': attrs, 'indices': ind, 'material': 0}]}],
+        'meshes': [dict({'name': 'gecko', 'primitives': [dict({'attributes': attrs, 'indices': ind, 'material': 0},
+                                                              **({'targets': targets} if targets else {}))]},
+                        **({'weights': [0.0], 'extras': {'targetNames': ['photo_fit']}} if targets else {}))],
         'materials': [{'name': 'skin',
                        'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}, 'metallicFactor': 0.0,
                                                 'roughnessFactor': 1.0, 'metallicRoughnessTexture': {'index': 2}},
