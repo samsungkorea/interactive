@@ -13,19 +13,27 @@ def sel(*o):
     bpy.context.view_layer.objects.active = o[-1]
 
 
-V, F = D['V'], D['F']; me = bpy.data.meshes.new('gecko')
-me.vertices.add(len(V)); me.vertices.foreach_set('co', V.ravel()); me.loops.add(F.size); me.loops.foreach_set('vertex_index', F.ravel().astype('i4'))
-me.polygons.add(len(F)); me.polygons.foreach_set('loop_start', np.arange(0, F.size, 3, 'i4')); me.update(calc_edges=True); me.shade_smooth()
+def mesh(V, F):
+    me = bpy.data.meshes.new('gecko')
+    me.vertices.add(len(V)); me.vertices.foreach_set('co', V.ravel()); me.loops.add(F.size); me.loops.foreach_set('vertex_index', F.ravel().astype('i4'))
+    me.polygons.add(len(F)); me.polygons.foreach_set('loop_start', np.arange(0, F.size, 3, 'i4')); me.update(calc_edges=True); me.shade_smooth(); return me
+
+
+V, F = D['HV'], D['HF']; me = mesh(V, F)
 hi = bpy.data.objects.new('hi', me); sc.collection.objects.link(hi)
-lo = bpy.data.objects.new('leopard_gecko', me.copy()); sc.collection.objects.link(lo)
+lo = bpy.data.objects.new('leopard_gecko', mesh(D['V'], D['F'])); sc.collection.objects.link(lo)
 a = me.color_attributes.new('col', 'FLOAT_COLOR', 'POINT'); a.data.foreach_set('color', np.c_[D['C'], np.ones(len(V))].astype('f4').ravel())
 m = bpy.data.materials.new('hi'); m.use_nodes = True; n, l = m.node_tree.nodes, m.node_tree.links
 b = n['Principled BSDF']; vc = n.new('ShaderNodeVertexColor'); vc.layer_name = 'col'
 geo = n.new('ShaderNodeNewGeometry'); vo = n.new('ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = 13      # the small scales between the knobs
 bump = n.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = .35; bump.inputs['Distance'].default_value = .02; bump.invert = True
-l.new(geo.outputs['Position'], vo.inputs['Vector']); l.new(vo.outputs['Distance'], bump.inputs['Height']); l.new(bump.outputs[0], b.inputs['Normal'])
+l.new(geo.outputs['Position'], vo.inputs['Vector'])
+sx = n.new('ShaderNodeSeparateXYZ'); mr = n.new('ShaderNodeMapRange'); l.new(geo.outputs['Position'], sx.inputs[0]); l.new(sx.outputs[0], mr.inputs['Value'])      # the head has scales of its own
+for k, v_ in (('From Min', -4.6), ('From Max', -4.0), ('To Min', .5), ('To Max', 0)): mr.inputs[k].default_value = v_
+l.new(mr.outputs[0], bump.inputs['Strength'])
+l.new(vo.outputs['Distance'], bump.inputs['Height']); l.new(bump.outputs[0], b.inputs['Normal'])
 em = n.new('ShaderNodeEmission'); l.new(vc.outputs[0], em.inputs[0]); me.materials.append(m)
-sel(lo); d = lo.modifiers.new('d', 'DECIMATE'); d.ratio = TRIS / len(F); bpy.ops.object.modifier_apply(modifier='d')
+sel(lo); d = lo.modifiers.new('d', 'DECIMATE'); d.ratio = TRIS / len(D['F']); bpy.ops.object.modifier_apply(modifier='d')
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(75), island_margin=.005); bpy.ops.object.mode_set(mode='OBJECT')
 lm = bpy.data.materials.new('skin'); lm.use_nodes = True; lm.use_backface_culling = True; lo.data.materials.clear(); lo.data.materials.append(lm); ln, ll = lm.node_tree.nodes, lm.node_tree.links
 ims = {}

@@ -38,8 +38,8 @@ _ys, _zs = CubicSpline(AX[:, 0], AX[:, 1]), PchipInterpolator(AX[:, 0], AX[:, 2]
 SEC = np.array([
     # head: outline from the close-up on the rock, a long straight wedge with a thin flat jaw; widths from above
     (.36, .42, .42, .37, 2.1, 2.2), (.50, .50, .50, .425, 2.1, 2.2), (.70, .61, .61, .475, 2.2, 2.2), (1.0, .74, .77, .53, 2.5, 2.3),
-    (1.5, .95, .97, .56, 2.8, 2.4), (2.0, 1.21, 1.10, .66, 3.1, 2.5), (2.5, 1.41, 1.19, .74, 3.2, 2.6),
-    (3.0, 1.43, 1.21, .78, 3.1, 2.6), (3.5, 1.18, 1.13, .76, 2.7, 2.4), (4.1, .86, .97, .76, 2.3, 2.2),
+    (1.5, .95, .97, .56, 2.8, 2.6), (2.0, 1.21, 1.10, .66, 3.1, 2.9), (2.5, 1.40, 1.19, .74, 3.2, 3.0),
+    (3.0, 1.41, 1.21, .78, 3.1, 3.0), (3.5, 1.18, 1.13, .76, 2.7, 2.7), (4.1, .86, .97, .76, 2.3, 2.2),
     (4.7, .81, .92, .83, 2.1, 2.1), (5.4, 1.06, 1.08, .99, 2.2, 2.2), (6.5, 1.37, 1.32, 1.14, 2.2, 2.3),
     (7.6, 1.60, 1.41, 1.22, 2.2, 2.4), (8.6, 1.67, 1.40, 1.24, 2.2, 2.4), (9.6, 1.50, 1.28, 1.15, 2.2, 2.4), (10.4, 1.24, 1.10, .98, 2.2, 2.3),
     (11.1, .95, .90, .83, 2.2, 2.2), (12.0, .73, .70, .68, 2.1, 2.1), (12.6, .87, .80, .78, 2.1, 2.1),
@@ -105,6 +105,11 @@ def trunk(P):
     h = z + (_zs(sc) - mouth_z(sc))
     m = sstep(2.46, 2.25, s)
     d = d + m * (.042 + .008 * sstep(.3, .8, s)) / .05 * (.05 * np.exp(-(h / .035) ** 2) - .022 * np.exp(-((h - .10) / .07) ** 2) - .015 * np.exp(-((h + .10) / .07) ** 2))
+    # the angle of the jaw: the mouth line runs on as a fold, the cheek hangs over it, two short folds behind
+    sd_ = sstep(.5, .8, np.abs(y) / a); g = z + _zs(sc) - np.interp(s, [2.2, 2.5, 2.9, 3.3], [2.56, 2.45, 2.27, 2.16])
+    jw = sd_ * sstep(2.25, 2.5, s) * sstep(3.35, 3.0, s)
+    d = d + jw * (.038 * np.exp(-(g / .045) ** 2) - .040 * np.exp(-((g + .17) / .12) ** 2) - .018 * np.exp(-((g - .13) / .09) ** 2))
+    d = d + .022 * sd_ * sstep(-.1, -.3, g) * (np.exp(-((s - 2.72 + .3 * g) / .04) ** 2) + np.exp(-((s - 3.02 + .3 * g) / .04) ** 2))
     # the crown dips between the eyes
     d = d + .085 * np.exp(-((s - 1.45) / .50) ** 2 - (y / .24) ** 2) * (z > 0)
     d = d + .045 * np.exp(-((s - .92) / .24) ** 2 - ((z - .26) / .20) ** 2) * sstep(.25, .45, np.abs(y))     # hollow before the eye
@@ -200,7 +205,7 @@ def toe_paths(m):
         d = np.array([np.cos(th), np.sin(th), 0]); side = np.array([-d[1], d[0], 0]) * np.sign(a + .01) * sd
         b = P + d * rp * .72 + [0, 0, 0]
         p = [b, b + d * le * .36 + [0, 0, .035], b + d * le * .70 + side * -.02 + [0, 0, -.02], b + d * le + side * -.05]
-        for q, z in zip(p, (.15, .175, .115, .075)):
+        for q, z in zip(p, (.15, .205, .150, .085)):
             q[2] = z
         out.append(np.array(p))
     return out
@@ -227,7 +232,10 @@ def limb_d(P, m):
         t = smin(t, cone(P, p[1], p[2], .092, .078), .03)
         t = smin(t, cone(P, p[2], p[3], .078, .076), .03)
         dr = unit(p[3] - p[2])
-        t = smin(t, cone(P, p[3], p[3] + dr * .13 + [0, 0, -.01], .040, .010), .03)      # claw
+        for q, r_ in ((p[1], .108), (p[2], .094)):                                        # knuckles
+            t = smin(t, np.linalg.norm(P - q - [0, 0, .008], axis=1) - r_, .025)
+        dr = unit(dr * [1, 1, 0]); k_ = p[3] + dr * .10 + [0, 0, .012]
+        t = smin(t, smin(cone(P, p[3] + [0, 0, .015], k_, .046, .034), cone(P, k_, k_ + dr * .10 + [0, 0, -.065], .034, .012), .02), .02)      # claw, hooked down
         d = smin(d, t, .07)
     return d
 
@@ -389,11 +397,11 @@ def paint(V, N, hgt):
     for e in EYES:
         sp = sp * sstep(.54, .62, np.linalg.norm(V - e['c'], axis=1))
     lipz = V[:, 2] - mouth_z(s)                                                       # freckles along both lips
-    A_ = np.nonzero((s > .25) & (s < 2.6) & (lipz > -.24) & (lipz < .24) & (np.abs(lipz) > .05))[0]; fr = []
+    A_ = np.nonzero((s > .25) & (s < 3.3) & (lipz > -.50) & (lipz < .24) & (np.abs(lipz) > .05) & (np.abs(y) > .55 * a * sstep(.5, .9, s)))[0]; fr = []
     for i in rng.permutation(A_)[:4000]:
         if all(np.linalg.norm(V[i] - V[k]) > .27 for k in fr): fr.append(i)
-    fr = np.array(fr)[rng.random(len(fr)) < .62]; dd, jj = cKDTree(V[fr]).query(V)
-    sp = np.maximum(sp, .9 * sstep(1.2, .8, (dd + wob) / rng.uniform(.045, .08, len(fr))[jj]))
+    fr = np.array(fr)[rng.random(len(fr)) < .70]; dd, jj = cKDTree(V[fr]).query(V)
+    frk = .9 * sstep(1.2, .8, (dd + wob) / rng.uniform(.05, .10, len(fr))[jj]); sp = np.maximum(sp, frk)
     # the dark streaks behind the eye
     side = np.abs(y) > .35 * a; Q = np.c_[s, V[:, 2], 0 * s]; w2 = .016 * (np.sin(V @ [9, 3, 6]) + np.sin(V @ [4, 6, -10]))
     for pts, r in ((((1.86, 3.03), (2.25, 3.18), (2.85, 3.38)), .105), (((2.25, 2.76), (2.62, 2.90)), .06)):
@@ -407,6 +415,11 @@ def paint(V, N, hgt):
     c = mix(pin, c, sstep(.42, .85, dh)[:, None])
     lip = sstep(-.10, .10, V[:, 2] - mouth_z(s))
     c = mix(mix(whi, c, .12), c, np.where(s < 3.3, lip, 1)[:, None])
+    c = mix(c, ink * 1.3, (frk * (1 - lip) * (s < 3.4))[:, None])
+    for m in LIMBS:                                      # claws: horn-coloured
+        for p in toe_paths(m):
+            dr = unit((p[3] - p[2]) * [1, 1, 0]); t_ = (V - p[3]) @ dr
+            c = mix(c, lin(192, 164, 144), (sstep(.05, .10, t_) * (np.linalg.norm(V - p[3], axis=1) < .32) * (np.abs((V - p[3]) @ [-dr[1], dr[0], 0]) < .07))[:, None])
     for sgn in (1, -1):                                  # nostrils: dark surround, pink inside
         n = place(.42, .16, sgn * .30, .22); dn = np.linalg.norm((V - n) / [1, 1, 1.1], axis=1)
         c = mix(c, ink * 1.6, (.6 * sstep(.19, .12, dn) * (V[:, 2] > n[2] - .05))[:, None]); c = mix(c, lin(158, 84, 84), sstep(.095, .06, dn)[:, None])
@@ -418,6 +431,48 @@ def paint(V, N, hgt):
     for sgn in (1, -1):
         c = mix(lin(150, 70, 66), c, sstep(.85, 1.02, np.linalg.norm((V - place(2.81, 0, sgn * 1.40, .20)) / [.19, .36, .32], axis=1))[:, None])
     return np.clip(c, 0, 1)
+
+
+def subdivide(V, F, *att):
+    e = np.sort(F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1); k, iv = np.unique(e[:, 0].astype(np.int64) * len(V) + e[:, 1], return_inverse=True)
+    a, b = k // len(V), k % len(V); m = iv.reshape(-1, 3) + len(V); A, B, C = F.T; x, y, z = m.T
+    F2 = np.concatenate([np.c_[A, x, z], np.c_[x, B, y], np.c_[z, y, C], np.c_[x, y, z]])
+    return [np.concatenate([V, (V[a] + V[b]) / 2]), F2] + [np.concatenate([q, (q[a] + q[b]) / 2]) for q in att]
+
+
+def head_scales(V, F, N, C):
+    """the fine model for the bake: the head cut out, subdivided and paved with single scales, each of one colour"""
+    hs = V[:, 0] > -4.7; hf = hs[F].all(1); rest = F[~hf]
+    ix = np.full(len(V), -1); u = np.unique(F[hf]); ix[u] = np.arange(len(u))
+    v, f, n, c = subdivide(V[u], ix[F[hf]], N[u], C[u]); rng = np.random.default_rng(5)
+    s, ax, y, z, _ = axis_coords(v); a, zt, zb, _, _ = sec(np.clip(s, S0, S1)).T; lz = v[:, 2] - mouth_z(s)
+    throat = sstep(-.72, -.86, z / zb)                                                 # sizes read off the front photos
+    pit = np.where(np.abs(lz) < .16, .094, .078) * (1 - .40 * throat) * (1 - .12 * sstep(2.6, 3.6, s))
+    T = cKDTree(v); left = np.ones(len(v), bool); sd = []
+    for i in rng.permutation(len(v)):
+        if left[i]: sd.append(i); left[T.query_ball_point(v[i], pit[i] * .80)] = False
+    P = v[sd]
+    for _ in range(4):                                                                 # even them out
+        j = cKDTree(P).query(v, workers=-1)[1]; k = np.maximum(np.bincount(j, minlength=len(P)), 1)[:, None]
+        P = np.stack([np.bincount(j, v[:, q], len(P)) for q in range(3)], 1) / k
+    pc = c[T.query(P)[1]]
+    v, f, n, c = subdivide(v, f, n, c)
+    d, j = cKDTree(P).query(v, k=2, workers=-1)
+    m = P[j[:, 1]] - P[j[:, 0]]; w = np.linalg.norm(m, axis=1); e = (d[:, 1] ** 2 - d[:, 0] ** 2) / (2 * w)                    # to the nearest groove
+    rr = np.clip(d[:, 0] / (.60 * w), 0, 1); t = np.clip(e / (.5 * w), 0, 1); dome = .5 * np.sqrt(1 - (1 - t) ** 2) + .5 * np.sqrt(1 - rr ** 2)      # round beads
+    on = sstep(-4.6, -4.0, v[:, 0])
+    for q in EYES:                                                                     # up to the crease round the lids
+        r3 = (v - q['c']) @ np.array([q['f'], q['u'], q['out']]).T; el = eye_opening(r3)[0]
+        on = on * np.where((np.linalg.norm(r3, axis=1) < .75) & (r3[:, 2] > 0), sstep(.12, .17, el), 1)
+    dl, dh = limb_dist(v); on = on * sstep(.06, .22, dl) * sstep(1.0, 1.3, dh)
+    for g in (1, -1): on = on * sstep(.07, .13, np.linalg.norm(v - place(.42, .16, g * .30, .22), axis=1)) * sstep(.30, .42, np.linalg.norm(v - place(2.82, 0, g * 1.40, .20), axis=1))
+    n = n / np.linalg.norm(n, axis=1, keepdims=True)
+    v = v + n * (on * .24 * w * (dome - .6))[:, None]
+    tone = rng.uniform(.93, 1.05, len(P))[j[:, 0]]
+    c = c * (1 - .85 * on[:, None]) + (pc[j[:, 0]] * tone[:, None]) * .85 * on[:, None]
+    c = c * (1 - .34 * on * (1 - sstep(0, .42, t)))[:, None]
+    print(len(P), 'head scales')
+    return np.concatenate([V, v]), np.concatenate([rest, f + len(V)]), np.clip(np.concatenate([C, c]), 0, 1)
 
 
 if __name__ == '__main__':
@@ -436,6 +491,6 @@ if __name__ == '__main__':
     V = V + Ns * (h * np.clip(np.sum(N * Ns, 1) * 2.5 - 1.5, 0, 1))[:, None]
     for _ in range(2):
         V = .6 * V + .4 * (A @ V)
-    print(k, 'tubercles')
-    np.savez(os.path.join(OUT, 'sculpt.npz'), V=V, F=F, C=C.astype('f4'), eye_f=[e['f'] for e in EYES], eye_c=[e['c'] for e in EYES], eye_out=[e['out'] for e in EYES], eye_u=[e['u'] for e in EYES], eye_r=R_EYE)
+    print(k, 'tubercles'); HV, HF, HC = head_scales(V, F, Ns, C)
+    np.savez(os.path.join(OUT, 'sculpt.npz'), V=V, F=F, HV=HV, HF=HF, C=HC.astype('f4'), eye_f=[e['f'] for e in EYES], eye_c=[e['c'] for e in EYES], eye_out=[e['out'] for e in EYES], eye_u=[e['u'] for e in EYES], eye_r=R_EYE)
     print(f'{len(V)} verts {len(F)} tris, {n} pieces, z min {V[:, 2].min():.2f}, {time.time() - t0:.0f} s')
