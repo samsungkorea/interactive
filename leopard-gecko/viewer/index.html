@@ -74,8 +74,8 @@ const got=g=>{
   const d=Math.max(s.x/cam.aspect,s.z)/(2*Math.tan(cam.fov*Math.PI/360))*1.12;
   views.home={tgt:c.clone(),pos:c.clone().add(new THREE.Vector3(.62,.34,-.78).normalize().multiplyScalar(d))};
   views.top={tgt:c.clone(),pos:c.clone().add(new THREE.Vector3(0,d*1.05,-.0001))};
-  const f=new THREE.Vector3(.083,.024,-.001);
-  views.face={tgt:f,pos:f.clone().add(new THREE.Vector3(.5,.16,-.85).normalize().multiplyScalar(.115/Math.min(1,cam.aspect)))};
+  const f=new THREE.Vector3(.071,.0235,-.001);
+  views.face={tgt:f,pos:f.clone().add(new THREE.Vector3(.5,.16,-.85).normalize().multiplyScalar(.108/Math.min(1,cam.aspect)))};
   ctl.minDistance=d*.12;ctl.maxDistance=d*4;cam.near=d/200;cam.far=d*30;cam.updateProjectionMatrix();
   cam.position.copy(views.home.pos);ctl.target.copy(views.home.tgt);ctl.update();
   load.remove();
@@ -83,7 +83,7 @@ const got=g=>{
 fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader();
 // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
-gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/60baf5e936753d7ed876effd458a92fc',got,prog,fail));
+gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/266320743c972144c249c06394cfd249',got,prog,fail));
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{

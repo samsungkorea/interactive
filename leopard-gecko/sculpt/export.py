@@ -132,6 +132,17 @@ for i in range(2):
     for nm_, PP in (('half', P1), ('closed', P2)):
         o.shape_key_add(name=nm_).data.foreach_set('co', PP.astype('f4').ravel())
     objs.append(o)
+# the head to scale: seen from above it is 21 % of the body's length across, so all of it (eyes and lids too) shrinks
+# towards the nape, easing out along the neck; the hands beside it are left alone
+HEAD, NAPE = .85, np.array([-4.6, .01, 2.18])
+def shrink(P):
+    ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+    w = ss(-4.5, -3.2, P[:, 0]) * ss(.95, 1.35, P[:, 2]); return NAPE + (P - NAPE) * (1 - (1 - HEAD) * w)[:, None]
+for o in objs:
+    if o is not lo and not o.data.shape_keys: sel(o); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for co in ([k.data for k in o.data.shape_keys.key_blocks] if o.data.shape_keys else []) + [o.data.vertices]:
+        P = np.empty(len(co) * 3, 'f4'); co.foreach_get('co', P); co.foreach_set('co', shrink(P.reshape(-1, 3).astype(float)).astype('f4').ravel())
+    o.data.update()
 from mathutils import Matrix
 MT = Matrix.Diagonal((.01, .01, .01, 1)) @ Matrix.Translation((10.2, 0, 0))
 for o in objs:
