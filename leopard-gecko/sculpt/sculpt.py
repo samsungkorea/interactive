@@ -31,7 +31,7 @@ unit = lambda v: np.asarray(v, float) / np.linalg.norm(v)
 AX = np.array([  # s, y, z
     (0, .42, 2.17), (1, .30, 2.32), (2, .19, 2.50), (3, .09, 2.56), (4, .02, 2.41), (5, 0, 2.15), (6.5, .02, 1.98),
     (8, .06, 1.93), (9.5, .04, 1.88), (11, -.02, 1.74), (12, -.05, 1.48), (13, -.05, 1.24), (14.2, .02, 1.03),
-    (15.4, .18, .88), (16.6, .42, .66), (17.8, .75, .42), (19.1, 1.2, .21), (20.4, 1.75, .07)])
+    (15.4, .18, .89), (16.6, .42, .72), (17.8, .78, .51), (19.1, 1.36, .27), (20.4, 2.10, .125)])
 L = AX[-1, 0]
 _ys, _zs = CubicSpline(AX[:, 0], AX[:, 1]), PchipInterpolator(AX[:, 0], AX[:, 2])
 #        s    half-width  up    down   n(top) n(bottom)
@@ -42,10 +42,11 @@ SEC = np.array([
     (3.0, 1.43, 1.21, .78, 2.2, 2.3), (3.5, 1.18, 1.13, .76, 2.2, 2.2), (4.1, .86, .97, .76, 2.1, 2.1),
     (4.7, .81, .92, .83, 2.1, 2.1), (5.4, 1.02, 1.08, .98, 2.2, 2.2), (6.5, 1.28, 1.32, 1.10, 2.2, 2.4),
     (8.0, 1.48, 1.45, 1.18, 2.2, 2.5), (9.2, 1.50, 1.36, 1.15, 2.2, 2.5), (10.2, 1.27, 1.13, 1.0, 2.2, 2.4),
-    (11.1, .93, .90, .83, 2.2, 2.2), (12.0, .73, .70, .68, 2.1, 2.1), (12.6, .78, .73, .72, 2.1, 2.1),
-    (13.4, 1.00, .88, .88, 2.1, 2.2), (14.3, 1.10, .95, .95, 2.1, 2.2), (15.3, 1.00, .87, .84, 2.1, 2.2),
-    (16.4, .78, .68, .62, 2.1, 2.1), (17.6, .50, .45, .40, 2.0, 2.0), (18.9, .25, .24, .20, 2.0, 2.0),
-    (20.2, .07, .07, .06, 2.0, 2.0)])
+    (11.1, .93, .90, .83, 2.2, 2.2), (12.0, .73, .70, .68, 2.1, 2.1), (12.6, .80, .74, .72, 2.1, 2.1),
+    # tail, measured on the hand photo: stays fat for 40 % of its length, blunt at the tip
+    (13.4, .92, .84, .80, 2.1, 2.2), (14.3, .97, .88, .85, 2.1, 2.2), (15.6, .95, .84, .81, 2.1, 2.2), (16.6, .84, .73, .69, 2.1, 2.2),
+    (17.4, .70, .60, .56, 2.1, 2.1), (18.1, .54, .47, .43, 2.1, 2.1), (18.7, .40, .36, .32, 2.0, 2.0), (19.4, .26, .24, .21, 2.0, 2.0),
+    (20.0, .175, .165, .145, 2.0, 2.0), (20.28, .135, .125, .115, 2.0, 2.0)])
 S0, S1 = SEC[0, 0], SEC[-1, 0]
 sec = PchipInterpolator(SEC[:, 0], SEC[:, 1:])
 _t = np.linspace(S0, S1, 1600)
@@ -71,6 +72,15 @@ def axis_coords(P):
     d = P - CL[i]
     ax = np.einsum('ij,ij->i', d, TAN[i])
     return _t[i] + np.where((i > 0) & (i < len(_t) - 1), ax, 0), ax, np.einsum('ij,ij->i', d, LAT[i]), np.einsum('ij,ij->i', d, UP[i]), i
+
+
+_rs = np.linspace(12.1, 20.4, 600)
+_rp = np.r_[0, np.cumsum(np.diff(_rs) / np.interp(_rs[1:], [12.1, 15.5, 20.4], [.40, .38, .22]))]
+
+
+def rings(s):
+    """the tail's segments: running number, whole part = which ring, fraction = front to back"""
+    return np.interp(s, _rs, _rp)
 
 
 def mouth_z(s):
@@ -99,9 +109,10 @@ def trunk(P):
     lo = sstep(.25, -.35, z)
     d = d + .035 * lo * np.exp(-((s - 3.75 - .25 * z) / .07) ** 2) + .02 * lo * np.exp(-((s - 4.35 - .2 * z) / .07) ** 2)
     # the tail's rings: fat segments with narrow grooves
-    tl = sstep(12.3, 13.0, s) * sstep(19.6, 17.5, s)
-    ph = (s - 12.3) / .40
-    d = d + tl * .055 * np.sqrt(np.clip(a, 0, 1)) * (np.abs(np.cos(np.pi * ph)) ** 7 - .12)
+    tl = sstep(12.2, 13.2, s) * sstep(20.1, 18.6, s)
+    fr = rings(s) % 1                                     # each ring swells backwards and laps over the next
+    saw = fr ** 1.3 * sstep(1.0, .86, fr)
+    d = d - tl * .075 * np.sqrt(np.clip(a, 0, 1)) * (saw - .45)
     # back: a faint groove along the spine between the long muscles
     bk = sstep(4.6, 6.0, s) * sstep(12, 10.5, s) * (z > 0)
     d = d + bk * .03 * np.exp(-(y / .16) ** 2)
@@ -307,23 +318,25 @@ def tubercles(V, F, N):
     onlimb = sstep(.10, .02, dl) * (np.abs(y) > a * .8)
     dors = sstep(-.45, .05, z / zb)
     head = sstep(3.6, 2.4, s)
-    size = dors * sstep(.9, 2.2, s) * sstep(20, 18, s) * (1 - .55 * head)
-    size = np.maximum(size * (1 - onlimb), onlimb * .62 * sstep(-.35, .3, N[:, 2])) * sstep(.55, .95, dh)
+    size = dors * sstep(.9, 2.2, s) * sstep(20, 18, s) * (1 - .72 * head) * sstep(1.5, 3.0, s)
+    size = np.maximum(size * (1 - onlimb), onlimb * .42 * sstep(-.35, .3, N[:, 2])) * sstep(.55, .95, dh)
+    tl = s > 12.5                                          # on the tail one row to a ring, near its hind edge, front half only
+    size = np.where(tl, size * .62 * sstep(17.4, 16.0, s) * (np.abs(rings(s) % 1 - .66) < .10), size)
     for e in EYES:
         size *= sstep(.52, .76, np.linalg.norm(V - e['c'], axis=1))
-    A = np.nonzero(size > .15)[0]; A = rng.permutation(A)
-    pitch = np.where(onlimb > .5, .20, np.where(s < 3.4, .20, .25))
+    A = np.nonzero(size > .12)[0]; A = rng.permutation(A)
+    pitch = np.where(onlimb > .5, .30, np.where(s < 3.4, .25, np.where(tl, .27, .345 - .07 * sstep(.35, -.35, z / zb))))
     left = np.ones(len(V), bool); seeds = []
     T = cKDTree(V)
     for i in A:                                        # poisson-disc on the surface
         if left[i]:
-            seeds.append(i); left[T.query_ball_point(V[i], pitch[i] * .92)] = False
+            seeds.append(i); left[T.query_ball_point(V[i], pitch[i] * .92 * rng.uniform(.86, 1.12))] = False
     seeds = np.array(seeds); st = cKDTree(V[seeds])
     d, j = st.query(V)
-    rad = (.072 + .045 * size[seeds]) * rng.uniform(.85, 1.15, len(seeds))
-    hgt = .07 * size[seeds]
+    rad = (.050 + .042 * size[seeds]) * rng.uniform(.80, 1.18, len(seeds))
+    hgt = .074 * size[seeds] * rng.uniform(.75, 1.15, len(seeds))
     u = np.clip(d / rad[j], 0, 1)
-    return hgt[j] * (1 - u * u) ** 1.7, len(seeds)
+    return hgt[j] * (1 - u * u) ** 1.35, len(seeds)
 
 
 def paint(V, N, hgt):
@@ -342,7 +355,7 @@ def paint(V, N, hgt):
     base = mix(base, whi, tail)
     base = mix(whi, base, np.maximum(up, tail))
     base = mix(base, org, li)
-    base = mix(base, base * 1.12 + .03, np.clip(hgt / .06, 0, 1)[:, None])       # knobs catch paler pigment
+    base = mix(base, base * .45 + .55 * lin(246, 222, 142), .75 * sstep(.004, .035, hgt)[:, None])       # knobs catch paler pigment
     rng = np.random.default_rng(9)
     ok = np.nonzero((up[:, 0] > .75) & (s < 13.4))[0]
     T = cKDTree(V); left = np.ones(len(V), bool); sd, rd = [], []
@@ -364,7 +377,8 @@ def paint(V, N, hgt):
         sp = np.maximum(sp * np.where(side, sstep(.05, .10, dd), 1), sstep(.02, -.02, dd) * side)
     for sgn in (1, -1):
         sp = sp * sstep(.34, .44, np.linalg.norm((V - place(2.82, 0, sgn * 1.40, .20)) * [1.3, 1, 1], axis=1))
-    band = sstep(-.15, .15, np.sin((s - 13.1) * 2 * np.pi / 1.15) + .25 * np.sin(y * 5 + s)) * tail[:, 0] * sstep(-.9, -.4, z / zb)
+    rn = rings(s); sb = .3 * s + .7 * np.interp(np.floor(rn) + .5, _rp, _rs)                 # bands break along the rings
+    band = sstep(-.12, .12, np.sin((sb - 13.1) * 2 * np.pi / 1.15) + .25 * np.sin(y * 5 + s)) * tail[:, 0] * sstep(-.9, -.4, z / zb)
     c = mix(base, ink, np.maximum(sp, band)[:, None])
     c = mix(pin, c, sstep(.42, .85, dh)[:, None])
     lip = sstep(-.10, .10, V[:, 2] - mouth_z(s))

@@ -67,7 +67,7 @@ clay.addEventListener('click',()=>{if(!skin)return;plain=!plain;clay.setAttribut
   skin.map=plain?null:map;skin.color.set(plain?0x8f867b:0xffffff);skin.needsUpdate=true;for(const p of pale)p.m.color.copy(plain?skin.color:p.c)});
 const got=g=>{
   const m=g.scene;scene.add(m);
-  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&o.material.name==='lid'&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone()});if(o.morphTargetInfluences){lids.push(o);o.frustumCulled=false}if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.8:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
+  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&o.material.name==='lid'&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone()});if(o.morphTargetInfluences){lids.push(o);o.frustumCulled=false}if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.4:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
   const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
   fit();
   // the whole gecko across the narrower side of the screen (portrait phones too)
@@ -83,7 +83,7 @@ const got=g=>{
 fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader();
 // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
-gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/c64e16873567931d5d1f71e655694eb3',got,prog,fail));
+gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/161909ed83f7e6e00b1f6b514f53dfd3',got,prog,fail));
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{

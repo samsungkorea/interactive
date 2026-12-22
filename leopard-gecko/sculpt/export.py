@@ -26,28 +26,34 @@ bump = n.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = .35; bum
 l.new(geo.outputs['Position'], vo.inputs['Vector']); l.new(vo.outputs['Distance'], bump.inputs['Height']); l.new(bump.outputs[0], b.inputs['Normal'])
 em = n.new('ShaderNodeEmission'); l.new(vc.outputs[0], em.inputs[0]); me.materials.append(m)
 sel(lo); d = lo.modifiers.new('d', 'DECIMATE'); d.ratio = TRIS / len(F); bpy.ops.object.modifier_apply(modifier='d')
-bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(75), island_margin=.002); bpy.ops.object.mode_set(mode='OBJECT')
+bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(75), island_margin=.005); bpy.ops.object.mode_set(mode='OBJECT')
 lm = bpy.data.materials.new('skin'); lm.use_nodes = True; lo.data.materials.clear(); lo.data.materials.append(lm); ln, ll = lm.node_tree.nodes, lm.node_tree.links
 ims = {}
 for k in ('col', 'nrm'):
     im = bpy.data.images.new(k, TEX, TEX, alpha=False); im.colorspace_settings.name = 'sRGB' if k == 'col' else 'Non-Color'
     t = ln.new('ShaderNodeTexImage'); t.image = im; ims[k] = t
-sel(hi, lo); bk = sc.render.bake; bk.use_selected_to_active = True; bk.cage_extrusion = .04; bk.max_ray_distance = .09; bk.margin = 8
+sel(hi, lo); bk = sc.render.bake; bk.use_selected_to_active = True; bk.cage_extrusion = .04; bk.max_ray_distance = .09; bk.margin = 24
 ln.active = ims['nrm']; bpy.ops.object.bake(type='NORMAL')
 l.new(em.outputs[0], n['Material Output'].inputs['Surface']); sc.cycles.samples = 2
 ln.active = ims['col']; bpy.ops.object.bake(type='EMIT')
 pb = ln['Principled BSDF']; pb.inputs['Roughness'].default_value = .55; pb.inputs['Specular IOR Level'].default_value = .3
 nm = ln.new('ShaderNodeNormalMap'); ll.new(ims['col'].outputs[0], pb.inputs['Base Color']); ll.new(ims['nrm'].outputs[0], nm.inputs['Color']); ll.new(nm.outputs[0], pb.inputs['Normal'])
-# eyes: wavy slit pupil; the texture is laid flat across the eye
-N = 512; yy, xx = np.mgrid[0:N, 0:N] / (N - 1) * 2 - 1; r = np.hypot(xx, yy); rng = np.random.default_rng(1)
-th = np.arctan2(yy, xx); lum = np.zeros((N, N))                # a dark iris of fine creased fibres running out from the pupil
-for i in range(60):
-    f, a0 = rng.integers(14, 90), rng.uniform(0, 6.28); lum += np.sin(f * th + a0 + 5 * np.sin(rng.uniform(3, 9) * r + a0)) / 60 ** .5
-vein = np.clip(.5 + .45 * lum, 0, 1)[..., None]
-c = np.array([.10, .095, .085]) * (1 - .45 * np.clip(r / .85, 0, 1))[..., None]; c = c * (1 - .55 * vein)
-c *= np.clip((.90 - r) / .10, .06, 1)[..., None]
-hw = (.085 + .012 * np.cos(yy * 30)) * np.sqrt(np.clip(1 - (yy / .74) ** 2, 0, 1)); p = np.clip((hw + .012 - np.abs(xx)) / .015, 0, 1)[..., None]
-c = c * (1 - p) + .004 * p
+# eyes: dark iris netted with fine silver threads, scalloped slit pupil; the texture is laid flat across the eye
+from scipy.ndimage import gaussian_filter, map_coordinates
+N = 1024; yy, xx = np.mgrid[0:N, 0:N] / (N - 1) * 2 - 1; r = np.hypot(xx, yy); rng = np.random.default_rng(3)
+hw = (.070 + .020 * np.abs(np.cos(yy * 13)) ** .7) * np.sqrt(np.clip(1 - (yy / .72) ** 2, 0, 1))                # slit with scalloped edges
+dp = np.abs(xx) - hw                                                                                         # distance from the pupil
+def noise(sy, sx):
+    n = gaussian_filter(rng.standard_normal((N, N)), (sy, sx), mode='wrap'); return n / n.std()
+def ridge(sy, sx, wob, w):                                     # thin branching threads, running out sideways from the slit
+    n = noise(sy, sx); W = [np.arange(N)[:, None] + wob * noise(26, 26) + 90 * yy * np.abs(xx), np.arange(N)[None] + wob * noise(26, 26)]
+    return np.clip(1 - np.abs(map_coordinates(n, np.broadcast_arrays(*W), order=1, mode='wrap')) / w, 0, 1)
+sil = .62 * ridge(6, 20, 9, .42) + .42 * ridge(4, 11, 6, .36) + .30 * ridge(10, 30, 12, .30)
+sil = sil * np.clip(.75 + .28 * noise(34, 34), .15, 1.3) * np.clip((.93 - r) / .45, 0, 1) ** .8
+sil = np.maximum(sil, .55 * np.exp(-((dp - .018) / .010) ** 2) * (np.abs(yy) < .72) * np.clip(.55 + .45 * noise(14, 14), .1, 1))      # bright rim of the pupil
+c = np.array([.020, .018, .017]) + np.array([.44, .415, .35]) * np.clip(sil, 0, 1)[..., None] ** 1.25
+c = c * np.clip((.90 - r) / .12, .05, 1)[..., None]
+p = np.clip(-dp / .010 + .5, 0, 1)[..., None]; c = c * (1 - p) + .0025 * p
 ei = bpy.data.images.new('eye', N, N); ei.pixels.foreach_set(np.dstack([np.clip(c, 0, 1) ** (1 / 2.2), np.ones((N, N))]).astype('f4').ravel())
 e = bpy.data.materials.new('eye'); e.use_nodes = True; t = e.node_tree.nodes.new('ShaderNodeTexImage'); t.image = ei
 q = e.node_tree.nodes['Principled BSDF']; e.node_tree.links.new(t.outputs[0], q.inputs['Base Color']); q.inputs['Roughness'].default_value = .07
