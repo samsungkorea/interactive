@@ -433,48 +433,6 @@ def paint(V, N, hgt):
     return np.clip(c, 0, 1)
 
 
-def subdivide(V, F, *att):
-    e = np.sort(F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1); k, iv = np.unique(e[:, 0].astype(np.int64) * len(V) + e[:, 1], return_inverse=True)
-    a, b = k // len(V), k % len(V); m = iv.reshape(-1, 3) + len(V); A, B, C = F.T; x, y, z = m.T
-    F2 = np.concatenate([np.c_[A, x, z], np.c_[x, B, y], np.c_[z, y, C], np.c_[x, y, z]])
-    return [np.concatenate([V, (V[a] + V[b]) / 2]), F2] + [np.concatenate([q, (q[a] + q[b]) / 2]) for q in att]
-
-
-def head_scales(V, F, N, C):
-    """the fine model for the bake: the head cut out, subdivided and paved with single scales, each of one colour"""
-    hs = V[:, 0] > -4.7; hf = hs[F].all(1); rest = F[~hf]
-    ix = np.full(len(V), -1); u = np.unique(F[hf]); ix[u] = np.arange(len(u))
-    v, f, n, c = subdivide(V[u], ix[F[hf]], N[u], C[u]); rng = np.random.default_rng(5)
-    s, ax, y, z, _ = axis_coords(v); a, zt, zb, _, _ = sec(np.clip(s, S0, S1)).T; lz = v[:, 2] - mouth_z(s)
-    throat = sstep(-.72, -.86, z / zb)                                                 # sizes read off the front photos
-    pit = np.where(np.abs(lz) < .16, .094, .078) * (1 - .40 * throat) * (1 - .12 * sstep(2.6, 3.6, s))
-    T = cKDTree(v); left = np.ones(len(v), bool); sd = []
-    for i in rng.permutation(len(v)):
-        if left[i]: sd.append(i); left[T.query_ball_point(v[i], pit[i] * .80)] = False
-    P = v[sd]
-    for _ in range(4):                                                                 # even them out
-        j = cKDTree(P).query(v, workers=-1)[1]; k = np.maximum(np.bincount(j, minlength=len(P)), 1)[:, None]
-        P = np.stack([np.bincount(j, v[:, q], len(P)) for q in range(3)], 1) / k
-    pc = c[T.query(P)[1]]
-    v, f, n, c = subdivide(v, f, n, c)
-    d, j = cKDTree(P).query(v, k=2, workers=-1)
-    m = P[j[:, 1]] - P[j[:, 0]]; w = np.linalg.norm(m, axis=1); e = (d[:, 1] ** 2 - d[:, 0] ** 2) / (2 * w)                    # to the nearest groove
-    rr = np.clip(d[:, 0] / (.60 * w), 0, 1); t = np.clip(e / (.5 * w), 0, 1); dome = .5 * np.sqrt(1 - (1 - t) ** 2) + .5 * np.sqrt(1 - rr ** 2)      # round beads
-    on = sstep(-4.6, -4.0, v[:, 0])
-    for q in EYES:                                                                     # up to the crease round the lids
-        r3 = (v - q['c']) @ np.array([q['f'], q['u'], q['out']]).T; el = eye_opening(r3)[0]
-        on = on * np.where((np.linalg.norm(r3, axis=1) < .75) & (r3[:, 2] > 0), sstep(.12, .17, el), 1)
-    dl, dh = limb_dist(v); on = on * sstep(.06, .22, dl) * sstep(1.0, 1.3, dh)
-    for g in (1, -1): on = on * sstep(.07, .13, np.linalg.norm(v - place(.42, .16, g * .30, .22), axis=1)) * sstep(.30, .42, np.linalg.norm(v - place(2.82, 0, g * 1.40, .20), axis=1))
-    n = n / np.linalg.norm(n, axis=1, keepdims=True)
-    v = v + n * (on * .24 * w * (dome - .6))[:, None]
-    tone = rng.uniform(.93, 1.05, len(P))[j[:, 0]]
-    c = c * (1 - .85 * on[:, None]) + (pc[j[:, 0]] * tone[:, None]) * .85 * on[:, None]
-    c = c * (1 - .34 * on * (1 - sstep(0, .42, t)))[:, None]
-    print(len(P), 'head scales')
-    return np.concatenate([V, v]), np.concatenate([rest, f + len(V)]), np.clip(np.concatenate([C, c]), 0, 1)
-
-
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True); t0 = time.time()
     V, F = build()
@@ -491,6 +449,6 @@ if __name__ == '__main__':
     V = V + Ns * (h * np.clip(np.sum(N * Ns, 1) * 2.5 - 1.5, 0, 1))[:, None]
     for _ in range(2):
         V = .6 * V + .4 * (A @ V)
-    print(k, 'tubercles'); HV, HF, HC = head_scales(V, F, Ns, C)
-    np.savez(os.path.join(OUT, 'sculpt.npz'), V=V, F=F, HV=HV, HF=HF, C=HC.astype('f4'), eye_f=[e['f'] for e in EYES], eye_c=[e['c'] for e in EYES], eye_out=[e['out'] for e in EYES], eye_u=[e['u'] for e in EYES], eye_r=R_EYE)
+    print(k, 'tubercles')
+    np.savez(os.path.join(OUT, 'sculpt.npz'), V=V, F=F, C=C.astype('f4'), eye_f=[e['f'] for e in EYES], eye_c=[e['c'] for e in EYES], eye_out=[e['out'] for e in EYES], eye_u=[e['u'] for e in EYES], eye_r=R_EYE)
     print(f'{len(V)} verts {len(F)} tris, {n} pieces, z min {V[:, 2].min():.2f}, {time.time() - t0:.0f} s')

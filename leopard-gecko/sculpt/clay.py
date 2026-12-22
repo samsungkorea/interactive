@@ -11,7 +11,7 @@ def mat(n, c, r):
     b.inputs['Base Color'].default_value = (*c, 1); b.inputs['Roughness'].default_value = r; return m
 
 
-me = bpy.data.meshes.new('g'); V, F = D['HV'], D['HF']
+me = bpy.data.meshes.new('g'); V, F = D['V'], D['F']
 me.vertices.add(len(V)); me.vertices.foreach_set('co', V.ravel()); me.loops.add(F.size); me.loops.foreach_set('vertex_index', F.ravel().astype('i4'))
 me.polygons.add(len(F)); me.polygons.foreach_set('loop_start', np.arange(0, F.size, 3, 'i4')); me.update(calc_edges=True); me.shade_smooth()
 ob = bpy.data.objects.new('g', me); sc.collection.objects.link(ob); me.materials.append(mat('clay', (.55, .50, .44), .6))
