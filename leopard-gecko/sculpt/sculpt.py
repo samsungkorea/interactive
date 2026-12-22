@@ -38,8 +38,8 @@ _ys, _zs = CubicSpline(AX[:, 0], AX[:, 1]), PchipInterpolator(AX[:, 0], AX[:, 2]
 SEC = np.array([
     # head: outline from the close-up on the rock, a long straight wedge with a thin flat jaw; widths from above
     (.36, .42, .42, .37, 2.1, 2.2), (.50, .50, .50, .425, 2.1, 2.2), (.70, .61, .61, .475, 2.2, 2.2), (1.0, .74, .77, .53, 2.5, 2.3),
-    (1.5, .95, .97, .56, 2.8, 2.6), (2.0, 1.21, 1.10, .66, 3.1, 2.9), (2.5, 1.40, 1.19, .74, 3.2, 3.0),
-    (3.0, 1.41, 1.21, .78, 3.1, 3.0), (3.5, 1.18, 1.13, .76, 2.7, 2.7), (4.1, .86, .97, .76, 2.3, 2.2),
+    (1.5, .91, .97, .56, 2.8, 2.6), (2.0, 1.18, 1.10, .66, 3.1, 2.9), (2.5, 1.45, 1.19, .74, 3.2, 3.0),
+    (3.0, 1.50, 1.21, .78, 3.1, 3.0), (3.5, 1.22, 1.13, .76, 2.7, 2.7), (4.1, .86, .97, .76, 2.3, 2.2),
     (4.7, .81, .92, .83, 2.1, 2.1), (5.4, 1.06, 1.08, .99, 2.2, 2.2), (6.5, 1.37, 1.32, 1.14, 2.2, 2.3),
     (7.6, 1.60, 1.41, 1.22, 2.2, 2.4), (8.6, 1.67, 1.40, 1.24, 2.2, 2.4), (9.6, 1.50, 1.28, 1.15, 2.2, 2.4), (10.4, 1.24, 1.10, .98, 2.2, 2.3),
     (11.1, .95, .90, .83, 2.2, 2.2), (12.0, .73, .70, .68, 2.1, 2.1), (12.6, .87, .80, .78, 2.1, 2.1),
@@ -151,7 +151,7 @@ def cone(P, a, b, ra, rb):
 EYES = []
 for sd in (1, -1):
     o, f, l, u = frame(1.50)
-    c = place(1.50, 0, sd * .58, .50)
+    c = place(1.50, 0, sd * .645, .50)
     out = unit(.36 * f + sd * l + .14 * u)
     f = unit(f * [1, 1, 0]); u = np.array([0, 0, 1.0])
     fw = unit(f - out * (f @ out)); upv = np.cross(out, fw) * 1.0
@@ -274,9 +274,12 @@ def build(h=VOX):
         R3 = np.array([e['f'], e['u'], e['out']])
 
         def f(P, c, e=e, R3=R3):
-            d = smin(c, ell(P, e['c'], R3, (.54, .50, .495)), .11)
             q = (P - e['c']) @ R3.T
             q3 = np.linalg.norm(q, axis=1)
+            # a globe of its own: a furrow parts it from crown and muzzle, deepest before and behind
+            ring = np.exp(-((q3 - .66) / .14) ** 2) * sstep(-.15, .20, q[:, 1])
+            c = c + (.022 + .075 * (np.abs(q[:, 0]) / np.maximum(q3, .1)) ** 2) * ring
+            d = smin(c, ell(P, e['c'], R3, (.545, .505, .50)), .10)
             el, an, co = eye_opening(q); upper = (an > CF) & (an < CR)
             op = np.maximum(el, .06 - q[:, 2])
             d = smax(d, -op, .03)
@@ -290,7 +293,7 @@ def build(h=VOX):
             return smin(d, np.where(q[:, 2] > 0, rim, 1.0), .018)
         G.op(e['c'] - .9, e['c'] + .9, f)
     for sd in (1, -1):   # nostril, ear
-        n = place(.42, .16, sd * .30, .22); ear = place(2.82, 0, sd * 1.43, .20)
+        n = place(.42, .16, sd * .30, .22); ear = place(2.82, 0, sd * 1.51, .20)
         o, fr, lt, up = frame(2.8)
         Me = np.array([unit(fr + .35 * up), lt, unit(up - .35 * fr)])
         G.op(n - .3, n + .3, lambda P, c: smax(c, -ell(P, n + [.0, sd * .06, .01], np.eye(3), (.062, .14, .072)), .03))
@@ -339,14 +342,15 @@ def tubercles(V, F, N):
     onlimb = sstep(.10, .02, dl) * (np.abs(y) > a * .8)
     dors = sstep(-.45, .05, z / zb)
     head = sstep(3.6, 2.4, s)
-    size = dors * sstep(.9, 2.2, s) * sstep(20, 18, s) * (1 - .72 * head) * sstep(1.5, 3.0, s)
+    size = dors * sstep(.9, 2.2, s) * sstep(20, 18, s) * (1 - .58 * head) * sstep(1.75, 2.5, s)
     size = np.maximum(size * (1 - onlimb), onlimb * .42 * sstep(-.35, .3, N[:, 2])) * sstep(.55, .95, dh)
     tl = s > 12.5                                          # on the tail one row to a ring, near its hind edge, front half only
     size = np.where(tl, size * .62 * sstep(17.4, 16.0, s) * (np.abs(rings(s) % 1 - .66) < .10), size)
     for e in EYES:
-        size *= sstep(.52, .76, np.linalg.norm(V - e['c'], axis=1))
+        size *= sstep(.62, .78, np.linalg.norm(V - e['c'], axis=1))
+    for g in (1, -1): size = size * sstep(.36, .46, np.linalg.norm(V - place(2.82, 0, g * 1.48, .20), axis=1))
     A = np.nonzero(size > .12)[0]; A = rng.permutation(A)
-    pitch = np.where(onlimb > .5, .30, np.where(s < 3.4, .25, np.where(tl, .27, .345 - .07 * sstep(.35, -.35, z / zb))))
+    pitch = np.where(onlimb > .5, .30, np.where(s < 3.4, .205, np.where(tl, .27, .345 - .07 * sstep(.35, -.35, z / zb))))
     left = np.ones(len(V), bool); seeds = []
     T = cKDTree(V)
     for i in A:                                        # poisson-disc on the surface
@@ -408,7 +412,7 @@ def paint(V, N, hgt):
         dd = np.min([cone(Q, (*p0, 0), (*p1, 0), r, r) for p0, p1 in zip(pts, pts[1:])], 0) + w2
         sp = np.maximum(sp * np.where(side, sstep(.05, .10, dd), 1), sstep(.02, -.02, dd) * side)
     for sgn in (1, -1):
-        sp = sp * sstep(.34, .44, np.linalg.norm((V - place(2.82, 0, sgn * 1.40, .20)) * [1.3, 1, 1], axis=1))
+        sp = sp * sstep(.34, .44, np.linalg.norm((V - place(2.82, 0, sgn * 1.48, .20)) * [1.3, 1, 1], axis=1))
     rn = rings(s); sb = .3 * s + .7 * np.interp(np.floor(rn) + .5, _rp, _rs)                 # bands break along the rings
     band = sstep(-.12, .12, np.sin((sb - 13.1) * 2 * np.pi / 1.15) + .25 * np.sin(y * 5 + s)) * tail[:, 0] * sstep(-.9, -.4, z / zb)
     c = mix(base, ink, np.maximum(sp, band)[:, None])
@@ -429,7 +433,7 @@ def paint(V, N, hgt):
         c = mix(c, lin(236, 226, 176), (sstep(.108, .090, el) * on)[:, None])
         c = mix(c, ink, (sstep(.475, .455, np.linalg.norm(q, axis=1)) * on)[:, None])
     for sgn in (1, -1):
-        c = mix(lin(150, 70, 66), c, sstep(.85, 1.02, np.linalg.norm((V - place(2.81, 0, sgn * 1.40, .20)) / [.19, .36, .32], axis=1))[:, None])
+        c = mix(lin(150, 70, 66), c, sstep(.85, 1.02, np.linalg.norm((V - place(2.81, 0, sgn * 1.48, .20)) / [.19, .36, .32], axis=1))[:, None])
     return np.clip(c, 0, 1)
 
 
