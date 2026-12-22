@@ -83,7 +83,7 @@ const got=g=>{
 fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader();
 // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
-gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/161909ed83f7e6e00b1f6b514f53dfd3',got,prog,fail));
+gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/a0de13d1519c9a17f4eca6d8195e4147',got,prog,fail));
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{

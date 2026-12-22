@@ -30,23 +30,23 @@ unit = lambda v: np.asarray(v, float) / np.linalg.norm(v)
 # ------------------------------------------------ the axis: snout to tail tip, through the widest level
 AX = np.array([  # s, y, z
     (0, .42, 2.17), (1, .30, 2.32), (2, .19, 2.50), (3, .09, 2.56), (4, .02, 2.41), (5, 0, 2.15), (6.5, .02, 1.98),
-    (8, .06, 1.93), (9.5, .04, 1.88), (11, -.02, 1.74), (12, -.05, 1.48), (13, -.05, 1.24), (14.2, .02, 1.03),
-    (15.4, .18, .89), (16.6, .42, .72), (17.8, .78, .51), (19.1, 1.36, .27), (20.4, 2.10, .125)])
+    (8, .06, 1.93), (9.5, .04, 1.88), (11, -.02, 1.74), (12, -.05, 1.48), (13, -.05, 1.24), (14.2, .02, 1.07),
+    (15.4, .18, 1.00), (16.6, .42, .84), (17.8, .78, .61), (19.1, 1.36, .325), (20.4, 2.10, .15)])
 L = AX[-1, 0]
 _ys, _zs = CubicSpline(AX[:, 0], AX[:, 1]), PchipInterpolator(AX[:, 0], AX[:, 2])
 #        s    half-width  up    down   n(top) n(bottom)
 SEC = np.array([
     # head: outline from the close-up on the rock, a long straight wedge with a thin flat jaw; widths from above
-    (.36, .46, .42, .46, 2.1, 2.4), (.50, .53, .50, .51, 2.1, 2.4), (.70, .62, .61, .54, 2.2, 2.4), (1.0, .74, .77, .575, 2.3, 2.4),
+    (.36, .46, .42, .37, 2.1, 2.2), (.50, .53, .50, .425, 2.1, 2.2), (.70, .62, .61, .475, 2.2, 2.2), (1.0, .74, .77, .53, 2.3, 2.25),
     (1.5, .95, .97, .56, 2.4, 2.3), (2.0, 1.21, 1.10, .66, 2.4, 2.3), (2.5, 1.41, 1.19, .74, 2.3, 2.3),
     (3.0, 1.43, 1.21, .78, 2.2, 2.3), (3.5, 1.18, 1.13, .76, 2.2, 2.2), (4.1, .86, .97, .76, 2.1, 2.1),
-    (4.7, .81, .92, .83, 2.1, 2.1), (5.4, 1.02, 1.08, .98, 2.2, 2.2), (6.5, 1.28, 1.32, 1.10, 2.2, 2.4),
-    (8.0, 1.48, 1.45, 1.18, 2.2, 2.5), (9.2, 1.50, 1.36, 1.15, 2.2, 2.5), (10.2, 1.27, 1.13, 1.0, 2.2, 2.4),
-    (11.1, .93, .90, .83, 2.2, 2.2), (12.0, .73, .70, .68, 2.1, 2.1), (12.6, .80, .74, .72, 2.1, 2.1),
+    (4.7, .81, .92, .83, 2.1, 2.1), (5.4, 1.06, 1.08, .99, 2.2, 2.2), (6.5, 1.42, 1.32, 1.14, 2.2, 2.3),
+    (7.6, 1.69, 1.43, 1.26, 2.2, 2.4), (8.6, 1.77, 1.42, 1.29, 2.2, 2.4), (9.6, 1.58, 1.28, 1.15, 2.2, 2.4), (10.4, 1.24, 1.10, .98, 2.2, 2.3),
+    (11.1, .95, .90, .83, 2.2, 2.2), (12.0, .73, .70, .68, 2.1, 2.1), (12.6, .87, .80, .78, 2.1, 2.1),
     # tail, measured on the hand photo: stays fat for 40 % of its length, blunt at the tip
-    (13.4, .92, .84, .80, 2.1, 2.2), (14.3, .97, .88, .85, 2.1, 2.2), (15.6, .95, .84, .81, 2.1, 2.2), (16.6, .84, .73, .69, 2.1, 2.2),
-    (17.4, .70, .60, .56, 2.1, 2.1), (18.1, .54, .47, .43, 2.1, 2.1), (18.7, .40, .36, .32, 2.0, 2.0), (19.4, .26, .24, .21, 2.0, 2.0),
-    (20.0, .175, .165, .145, 2.0, 2.0), (20.28, .135, .125, .115, 2.0, 2.0)])
+    (13.4, 1.058, 0.966, 0.920, 2.1, 2.2), (14.3, 1.115, 1.012, 0.977, 2.1, 2.2), (15.6, 1.092, 0.966, 0.931, 2.1, 2.2), (16.6, 0.966, 0.839, 0.793, 2.1, 2.2),
+    (17.4, 0.805, 0.690, 0.644, 2.1, 2.1), (18.1, 0.621, 0.540, 0.494, 2.1, 2.1), (18.7, 0.460, 0.414, 0.368, 2.0, 2.0), (19.4, 0.299, 0.276, 0.241, 2.0, 2.0),
+    (20.0, 0.201, 0.190, 0.167, 2.0, 2.0), (20.28, 0.155, 0.144, 0.132, 2.0, 2.0)])
 S0, S1 = SEC[0, 0], SEC[-1, 0]
 sec = PchipInterpolator(SEC[:, 0], SEC[:, 1:])
 _t = np.linspace(S0, S1, 1600)
@@ -91,11 +91,12 @@ def trunk(P):
     s, ax, y, z, i = axis_coords(P)
     sc = np.clip(s, S0, S1)
     a, zt, zb, nt, nb = sec(sc).T
+    a = a * (1 - .085 * sstep(.03, -.07, z + _zs(sc) - mouth_z(sc)) * sstep(2.5, 1.7, s))       # the lower jaw sits inside the upper lip
     w = sstep(-.25, .25, z / np.maximum(a, .05))
     b = zb + (zt - zb) * w; n = nb + (nt - nb) * w
     k = ((np.abs(y) / a) ** n + (np.abs(z) / b) ** n) ** (1 / n)
     r = np.sqrt(y * y + z * z)
-    cap = np.where(i == 0, np.maximum(-ax, 0) / (.31 - .11 * sstep(-.06, -.13, z)), np.where(i == len(_t) - 1, np.maximum(ax, 0) / .12, 0))
+    cap = np.where(i == 0, np.maximum(-ax, 0) / (.31 - .035 * sstep(-.06, -.13, z)), np.where(i == len(_t) - 1, np.maximum(ax, 0) / .12, 0))
     pw = 2 + .8 * sstep(.05, -.15, z); k = np.where(cap > 0, (k ** pw + cap ** pw) ** (1 / pw), k); r = np.sqrt(r * r + np.where(cap > 0, ax * ax, 0))
     d = np.where(k > 1e-3, r * (1 - 1 / np.maximum(k, 1e-3)), -b)
     d = np.maximum(d, -np.minimum(a, b))
@@ -108,6 +109,14 @@ def trunk(P):
     # soft skin folds: gular fold and neck, flank wrinkles low on the side
     lo = sstep(.25, -.35, z)
     d = d + .035 * lo * np.exp(-((s - 3.75 - .25 * z) / .07) ** 2) + .02 * lo * np.exp(-((s - 4.35 - .2 * z) / .07) ** 2)
+    # wrinkles: upright creases down the flanks, slack folds round the neck, faint cross-lines everywhere on the back
+    q = s + .10 * np.sin(z * 4.1 + s * 1.3) + .07 * np.sin(z * 9 - s * 2.1 + y)
+    lowf = np.exp(-((z / zb + .38) / .42) ** 2)
+    fl = sstep(5.6, 6.6, s) * sstep(11.0, 9.8, s) * lowf
+    nk = sstep(3.3, 3.9, s) * sstep(5.7, 5.0, s) * sstep(.55, -.1, z / zb)
+    cr = lambda x: np.abs(np.sin(x)) ** .7 - .72                                # rounded folds, narrow creases
+    d = d - .034 * fl * cr(np.pi * q / .27) * (.75 + .25 * np.sin(s * 5.3 + z * 3)) - .030 * nk * cr(np.pi * (q - .35 * z) / .31)
+    d = d - .007 * sstep(4.5, 6, s) * sstep(12.3, 11, s) * sstep(-.3, .2, z) * np.sin(2 * np.pi * (q + .05 * np.sin(y * 7)) / .19)
     # the tail's rings: fat segments with narrow grooves
     tl = sstep(12.2, 13.2, s) * sstep(20.1, 18.6, s)
     fr = rings(s) % 1                                     # each ring swells backwards and laps over the next
@@ -361,11 +370,16 @@ def paint(V, N, hgt):
     T = cKDTree(V); left = np.ones(len(V), bool); sd, rd = [], []
     for i in rng.permutation(ok)[:60000]:
         if left[i]:
-            r = (.085 if s[i] < 3.2 else .07 if li[i, 0] > .5 else .15) * rng.uniform(.75, 1.25)
-            sd.append(i); rd.append(r); left[T.query_ball_point(V[i], r * (3.1 if s[i] < 3.2 else 4.2))] = False
+            body = s[i] >= 3.2 and li[i, 0] <= .5
+            r = rng.choice([.075, .11, .15, .19], p=[.2, .3, .3, .2]) * rng.uniform(.9, 1.1) if body else (.085 if s[i] < 3.2 else .07) * rng.uniform(.75, 1.25)
+            sd.append(i); rd.append(r)
+            if body and r > .1 and rng.random() < .55:       # many are two or three run together
+                for _ in range(rng.integers(1, 3)):
+                    o = rng.normal(size=3); o *= r * 1.25 / np.linalg.norm(o); sd.append(T.query(V[i] + o)[1]); rd.append(r * rng.uniform(.55, .9))
+            r = max(r, .125) if body else r; left[T.query_ball_point(V[i], r * (3.1 if s[i] < 3.2 else 4.2))] = False
     st = cKDTree(V[sd]); d, j = st.query(V, k=4)
     df = V[:, None] - V[np.array(sd)[j]]; df[..., 0] *= np.where(s < 3.2, .60, 1)[:, None]; d = np.linalg.norm(df, axis=2)      # head marks run lengthways
-    wob = np.where(s < 3.6, .007, .014) * (np.sin(V @ [21, 9, 14]) + np.sin(V @ [-11, 24, 7]))
+    wob = np.where(s < 3.6, .007, .016) * (np.sin(V @ [21, 9, 14]) + np.sin(V @ [-11, 24, 7]))
     rd = np.array(rd) * np.where(s[sd] < 1.1, .72, 1)
     sp = np.max(sstep(1.2, .85, (d + wob[:, None]) / np.array(rd)[j]), 1) * up[:, 0]
     for e in EYES:
