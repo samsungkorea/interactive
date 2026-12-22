@@ -70,32 +70,63 @@ for i in range(2):
     for lp in o.data.loops:
         w = np.array(o.data.vertices[lp.vertex_index].co) / re_; uv[lp.index].uv = (w @ D['eye_f'][i] * .5 / .95 + .5, w @ D['eye_u'][i] * .5 / .95 + .5)
     objs.append(o)
-# the eyelids: a leopard gecko, unlike most geckos, has real ones. Two folds of skin each, tucked under the rim
-# when open; shape keys "half" and "closed" slide them over the eyeball (two steps, so they follow its curve)
-ld = bpy.data.materials.new('lid'); ld.use_nodes = True; q = ld.node_tree.nodes['Principled BSDF']
-q.inputs['Base Color'].default_value = (.80, .72, .43, 1); q.inputs['Roughness'].default_value = .55
-NA, NB = 41, 22
+# the eyelids: a leopard gecko, unlike most geckos, has real ones. Each is one fold of skin that grows out of the
+# dome round the eye and ends in the lip one sees; the shape keys "half" and "closed" draw that same lip over the eyeball
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+bv = BVHTree.FromPolygons(D['V'].tolist(), D['F'].tolist())
+CF, CR = D['corners']; NU, NO, NL, NI = 49, 16, 7, 10
+li_ = bpy.data.images.new('lid', 4, 64); g = np.linspace(0, 1, 64)[:, None]; k = np.clip((g - .22) / .40, 0, 1); k = k * k * (3 - 2 * k)
+li_.pixels.foreach_set(np.repeat(np.c_[np.array([.93, .825, .42]) * (1 - k) + np.array([.93, .885, .69]) * k, np.ones(64)][:, None], 4, 1).astype('f4').ravel())
+ld = bpy.data.materials.new('lid'); ld.use_nodes = True; q = ld.node_tree.nodes['Principled BSDF']; q.inputs['Roughness'].default_value = .55
+t = ld.node_tree.nodes.new('ShaderNodeTexImage'); t.image = li_; ld.node_tree.links.new(t.outputs[0], q.inputs['Base Color'])
+
+
+def edge(upper, out):
+    """the rim of the opening from the front corner to the hind one, `out` beyond it; plane coordinates"""
+    a = np.linspace(CF, CR if upper else CR - 2 * np.pi, 400); r = np.interp((a + np.pi) % (2 * np.pi) - np.pi, D['open_a'], D['open_r'], period=2 * np.pi)
+    p = np.c_[r * np.cos(a), r * np.sin(a)]; l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; u = np.linspace(0, l[-1], NU)
+    p = np.c_[np.interp(u, l, p[:, 0]), np.interp(u, l, p[:, 1])]; return p * (1 + out / np.linalg.norm(p, axis=1))[:, None]
+
+
 def lid(i, upper, t):
-    """t 0 open .. 1 closed; the lids meet a little below the middle"""
-    al = np.linspace(.10, math.pi - .10, NA)[:, None]; v = np.linspace(0, 1, NB)[None]
-    edge = np.radians(62 + (-14 - 62) * t) if upper else np.radians(-58 + (-14 + 58) * t)
-    back = np.radians(88 if upper else -84)
-    be = back + (edge - back) * v
-    r = re_ + .014 + (.012 if upper else .006) + .016 * np.exp(-((1 - v) / .10) ** 2) * np.sin(al) + .004 * np.sin(v * 34) * t * np.sin(al) * (v < .85)
-    r = r - .03 * np.clip((v - .97) / .03, 0, 1) * np.sin(al)               # the edge turns in onto the eye
-    fw, up, ot = D['eye_f'][i], D['eye_u'][i], D['eye_out'][i]; fw, up = fw * .94 - up * .34, up * .94 + fw * .34      # corner to corner
-    P = r[..., None] * (np.cos(al)[..., None] * fw + np.sin(al)[..., None] * (np.cos(be)[..., None] * ot + np.sin(be)[..., None] * up))
-    return (P + D['eye_c'][i]).reshape(-1, 3)
+    B = np.array([D['eye_f'][i], D['eye_u'][i], D['eye_out'][i]]); c = D['eye_c'][i]; w = np.sin(np.pi * np.linspace(0, 1, NU))
+    U, L = edge(True, 0), edge(False, 0); M = .20 * U + .80 * L                                # where they meet, low on the eye
+    lip = (U if upper else L) * (1 - t) + M * t
+    root = edge(upper, 0) ; root = root * (1 + ((.105 if upper else .075) * w ** .5 + .02) / np.linalg.norm(root, axis=1))[:, None]
+    R = []
+    for x, y in root:                                                                          # rooted just under the skin
+        o = Vector(c + B.T @ [x, y, 1.0]); h = bv.ray_cast(o, Vector(-B[2]))[0]; R.append(B @ (np.array(h) - c))
+    R = np.array(R); r0 = np.linalg.norm(R, axis=1) - .014; R /= np.linalg.norm(R, axis=1)[:, None]
+    uu = np.linspace(0, 1, NU); stand = (.060 + .055 * np.exp(-((uu - .68) / .24) ** 2)) * w ** .4 if upper else .030 * w ** .4    # the open upper lid juts like a visor
+    rl = re_ + .012 + stand * (1 - t) + (.022 if upper else .012) * t * w ** .4
+    z = np.sqrt(np.maximum(rl ** 2 - (lip ** 2).sum(1), .02 ** 2)); T = np.c_[lip, z]; T /= np.linalg.norm(T, axis=1)[:, None]
+    hl = (.020 if upper else .017) * (.25 + .75 * w ** .5)
+    def sheet(v):
+        d = R * (1 - v) + T * v; d /= np.linalg.norm(d, axis=1)[:, None]
+        k = 1 - (1 - v) ** 2.2; r = r0 * (1 - k) + rl * k; r = np.maximum(r, re_ + .020 * np.minimum(1, w * 3) + .004) + .016 * np.sin(np.pi * v) * w ** .5
+        return d, r
+    P = []
+    for v in np.linspace(0, 1, NO): d, r = sheet(v); P.append(d * (r + hl * (.5 + .5 * v))[:, None])
+    d, r = sheet(1.0); d1, r1 = sheet(.93); tg = d * r[:, None] - d1 * r1[:, None]; tg -= d * (tg * d).sum(1)[:, None]; tg /= np.maximum(np.linalg.norm(tg, axis=1), 1e-6)[:, None]
+    for a in np.linspace(0, np.pi, NL + 2)[1:-1]: P.append(d * (r + hl * np.cos(a))[:, None] + tg * (hl * np.sin(a))[:, None])      # the rounded lip
+    for v in np.linspace(1, 0, NI): d, r = sheet(v); P.append(d * np.maximum(r - hl, re_ + .003)[:, None])
+    return (np.array(P).transpose(1, 0, 2) @ B + c).reshape(-1, 3)
+
+
+NP = NO + NL + NI; vv = np.r_[np.linspace(0, .86, NO), np.linspace(.88, 1, NL), np.linspace(1, .9, NI)]
 for i in range(2):
     P0, P1, P2 = (np.vstack([lid(i, True, t), lid(i, False, t)]) for t in (0, .5, 1)); fc = []
-    for k in (0, NA * NB):
-        for x in range(NA - 1):
-            for y in range(NB - 1):
-                j = k + x * NB + y; f4 = [j, j + 1, j + NB + 1, j + NB]
-                nn = np.cross(P1[f4[1]] - P1[j], P1[f4[2]] - P1[j]); fc.append(f4 if nn @ (P1[j] - D['eye_c'][i]) > 0 else f4[::-1])
+    for k in (0, NU * NP):
+        j = k + (NU // 2) * NP + NO // 2; nn = np.cross(P2[j + 1] - P2[j], P2[j + NP] - P2[j]); fl = nn @ (P2[j] - D['eye_c'][i]) > 0
+        for x in range(NU - 1):
+            for y in range(NP - 1):
+                j = k + x * NP + y; f4 = [j, j + 1, j + NP + 1, j + NP]; fc.append(f4 if fl else f4[::-1])
     lm_ = bpy.data.meshes.new(f'eyelids_{i}'); lm_.from_pydata(P0.tolist(), [], fc); lm_.shade_smooth(); lm_.materials.append(ld)
+    uv = lm_.uv_layers.new().data
+    for lp in lm_.loops: uv[lp.index].uv = (.5, min(max(vv[lp.vertex_index % NP], .01), .99))
     o = bpy.data.objects.new(f'eyelids_{i}', lm_); sc.collection.objects.link(o)
-    o.shape_key_add(name='open'); 
+    o.shape_key_add(name='open')
     for nm_, PP in (('half', P1), ('closed', P2)):
         o.shape_key_add(name=nm_).data.foreach_set('co', PP.astype('f4').ravel())
     objs.append(o)
