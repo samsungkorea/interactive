@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>레오파드게코 3D 모델</title>
-<meta name="claude:search" content="레오파드게코(표범도마뱀붙이) 3D 모델 뷰어. 해부학적 비율로 만든 뼈대 있는 GLB 모델을 드래그로 돌려 보고, 사진 자세와 사진 시점으로 바꿔 측면 사진과 겹쳐 볼 수 있다.">
+<meta name="claude:search" content="레오파드게코(표범도마뱀붙이) 3D 모델 뷰어. 드래그로 돌려 보고, 색을 끄고 형태만 볼 수 있다.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#eef1f3,#141617);--ink:light-dark(#17191a,#eceff1);--mute:light-dark(#5f676d,#9aa3a9);--btn:light-dark(#fff,#24282a);--line:light-dark(#d5dade,#33393c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -15,6 +15,7 @@ canvas{display:block;outline:none}
 #ui{position:fixed;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;color:var(--mute);font-size:13px}
 .btns{display:flex;gap:8px}
 button{pointer-events:auto;font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 14px;cursor:pointer;transition:transform .12s cubic-bezier(.2,.8,.2,1);-webkit-tap-highlight-color:transparent;user-select:none}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 button:active{transform:scale(.96)}
 button:focus{outline:none}
 button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
@@ -26,15 +27,13 @@ button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 <body>
 <div id="load">모델 불러오는 중…</div>
 <div id="v"></div>
-<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="photo" type="button">사진 자세</button><button id="reset" type="button">기본 자세</button></div></div>
+<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="clay" type="button" aria-pressed="false">형태만</button><button id="top" type="button">위</button><button id="face" type="button">얼굴</button><button id="reset" type="button">전체</button></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
 <script>
 {
-// camera of the reference photo the model was fitted to (renders/camera.json)
-const PC={"XS":28,"K":0.08289473684210526,"E":0.20943951023931956,"YG":88.7,"PW":235,"PH":132,"offset":[-10.995392717421055,-1.6689300537109375e-06,0.0]};
 const box=document.getElementById('v'),load=document.getElementById('load');
 const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
 r.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -42,8 +41,8 @@ r.outputEncoding=THREE.sRGBEncoding;
 box.appendChild(r.domElement);
 const scene=new THREE.Scene();
 scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironment(),.04).texture;
-const key=new THREE.DirectionalLight(0xffffff,1.0);key.position.set(-.2,1,.35);scene.add(key);
-scene.add(new THREE.HemisphereLight(0xffffff,0xe8d8c8,1.15));
+const key=new THREE.DirectionalLight(0xfff6ea,.95);key.position.set(.45,1,-.55);scene.add(key);
+scene.add(new THREE.HemisphereLight(0xffffff,0x9a8f86,.22));
 const cam=new THREE.PerspectiveCamera(30,1,.001,50);
 const ctl=new THREE.OrbitControls(cam,r.domElement);
 ctl.enableDamping=true;ctl.dampingFactor=.08;
@@ -55,27 +54,22 @@ const go=name=>{const v=views[name];if(!v)return;
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){cam.position.copy(v.pos);ctl.target.copy(v.tgt);ctl.update();return}
   glide={t:0,p0:cam.position.clone(),t0:ctl.target.clone(),v}};
 ctl.addEventListener('start',()=>{glide=null});
-// the pose: 0 standing at rest, 1 the photo's pose (the model's 'photo' animation, scrubbed)
-let mixer=null,act=null,pose=0,poseTo=0;
-document.getElementById('reset').addEventListener('click',()=>{poseTo=0;go('home')});
-document.getElementById('photo').addEventListener('click',()=>{poseTo=1;go('photo')});
+for(const [id,v] of [['reset','home'],['top','top'],['face','face']])document.getElementById(id).addEventListener('click',()=>go(v));
+// form only: the same mesh and relief in one plain clay colour
+const clay=document.getElementById('clay');let skin=null,map=null,plain=false;
+clay.addEventListener('click',()=>{if(!skin)return;plain=!plain;clay.setAttribute('aria-pressed',plain);
+  skin.map=plain?null:map;skin.color.set(plain?0x8f867b:0xffffff);skin.needsUpdate=true});
 const got=g=>{
   const m=g.scene;scene.add(m);
-  const clip=g.animations.find(a=>a.name==='photo');
-  if(clip){mixer=new THREE.AnimationMixer(m);act=mixer.clipAction(clip);act.play();act.paused=true;act.time=0;mixer.update(0)}
-  m.traverse(o=>{if(o.isSkinnedMesh)o.frustumCulled=false;if(o.material){o.material.envMapIntensity=.7;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
+  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.8:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
   const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
   fit();
   // the whole gecko across the narrower side of the screen (portrait phones too)
-  const d=Math.max(s.x,s.z)/(2*Math.tan(cam.fov*Math.PI/360))/Math.min(1,cam.aspect)*1.05;
-  views.home={tgt:c.clone(),pos:c.clone().add(new THREE.Vector3(.5,.42,-.85).normalize().multiplyScalar(d))};
-  // the photo's camera: looks from the gecko's right, tilted down by E
-  const {K,E,XS,YG,PW,PH,offset:[ox,oy,oz]}=PC;
-  const X0=-(PW/2-XS)*K,vv=(YG-PH/2)*K;
-  const tgt=new THREE.Vector3((X0-ox)/100,(vv/Math.cos(E)-oz)/100,(0+oy)/100);
-  const dir=new THREE.Vector3(0,-Math.sin(E),Math.cos(E));
-  const dist=(PW*K/100/2)/Math.tan(cam.fov*Math.PI/360)/Math.min(1,cam.aspect)*1.25;
-  views.photo={tgt,pos:tgt.clone().addScaledVector(dir,-dist)};
+  const d=Math.max(s.x/cam.aspect,s.z)/(2*Math.tan(cam.fov*Math.PI/360))*1.12;
+  views.home={tgt:c.clone(),pos:c.clone().add(new THREE.Vector3(.62,.34,-.78).normalize().multiplyScalar(d))};
+  views.top={tgt:c.clone(),pos:c.clone().add(new THREE.Vector3(0,d*1.05,-.0001))};
+  const f=new THREE.Vector3(.083,.024,-.001);
+  views.face={tgt:f,pos:f.clone().add(new THREE.Vector3(.5,.16,-.85).normalize().multiplyScalar(.115/Math.min(1,cam.aspect)))};
   ctl.minDistance=d*.12;ctl.maxDistance=d*4;cam.near=d/200;cam.far=d*30;cam.updateProjectionMatrix();
   cam.position.copy(views.home.pos);ctl.target.copy(views.home.tgt);ctl.update();
   load.remove();
@@ -83,7 +77,7 @@ const got=g=>{
 fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader();
 // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
-gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/21ee6a8e36725cb147306791ebfb3515',got,prog,fail));
+gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/1e397267a29a11031ece21ef7c21430a',got,prog,fail));
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{
@@ -92,10 +86,6 @@ const tick=now=>{
   if(glide){glide.t=Math.min(1,glide.t+dt/.7);const k=ease(glide.t);
     cam.position.lerpVectors(glide.p0,glide.v.pos,k);ctl.target.lerpVectors(glide.t0,glide.v.tgt,k);
     if(glide.t>=1)glide=null}
-  if(act&&pose!==poseTo){
-    const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-    pose=reduce?poseTo:pose+Math.sign(poseTo-pose)*Math.min(Math.abs(poseTo-pose),dt/.8);
-    act.time=pose<.5?2*pose*pose:1-2*(1-pose)*(1-pose);mixer.update(0)}
   ctl.update();r.render(scene,cam);
 };
 requestAnimationFrame(tick);

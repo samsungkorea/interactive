@@ -1,0 +1,358 @@
+"""Leopard gecko sculpted from scratch as a signed distance field. Every number here was read off
+the reference photos (top view on the hand, head close-up, the standing side views); nothing comes
+from the earlier parametric model. cm, snout at x=0 looking along +x, +y the animal's left, z up,
+ground z=0. Snout-vent 12 cm."""
+import os, sys, time
+import numpy as np
+from scipy.interpolate import CubicSpline, PchipInterpolator
+from scipy.spatial import cKDTree
+
+VOX = float(os.environ.get('VOX', .04))
+OUT = os.environ.get('OUT', '/tmp/gecko')
+
+
+def smin(a, b, k):
+    h = np.clip(k - np.abs(a - b), 0, None) / k
+    return np.minimum(a, b) - h * h * k / 4
+
+
+def smax(a, b, k):
+    return -smin(-a, -b, k)
+
+
+def sstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+unit = lambda v: np.asarray(v, float) / np.linalg.norm(v)
+
+# ------------------------------------------------ the axis: snout to tail tip, through the widest level
+AX = np.array([  # s, y, z
+    (0, .42, 2.34), (1, .30, 2.44), (2, .19, 2.60), (3, .09, 2.66), (4, .02, 2.45), (5, 0, 2.15), (6.5, .02, 1.98),
+    (8, .06, 1.93), (9.5, .04, 1.88), (11, -.02, 1.74), (12, -.05, 1.48), (13, -.05, 1.24), (14.2, .02, 1.03),
+    (15.4, .18, .88), (16.6, .42, .66), (17.8, .75, .42), (19.1, 1.2, .21), (20.4, 1.75, .07)])
+L = AX[-1, 0]
+_ys, _zs = CubicSpline(AX[:, 0], AX[:, 1]), PchipInterpolator(AX[:, 0], AX[:, 2])
+#        s    half-width  up    down   n(top) n(bottom)
+SEC = np.array([
+    (.46, .56, .55, .39, 2.2, 2.2), (.56, .575, .565, .40, 2.2, 2.2), (.74, .63, .63, .45, 2.4, 2.3), (1.0, .72, .76, .53, 2.5, 2.3),
+    (1.5, .88, .88, .62, 2.6, 2.3), (2.0, 1.08, 1.00, .73, 2.6, 2.3), (2.5, 1.29, 1.05, .82, 2.5, 2.3),
+    (3.0, 1.37, 1.01, .85, 2.4, 2.3), (3.5, 1.20, .93, .82, 2.2, 2.2), (4.1, .90, .87, .80, 2.1, 2.1),
+    (4.7, .84, .92, .86, 2.1, 2.1), (5.4, 1.02, 1.08, .98, 2.2, 2.2), (6.5, 1.28, 1.32, 1.10, 2.2, 2.4),
+    (8.0, 1.48, 1.45, 1.18, 2.2, 2.5), (9.2, 1.50, 1.36, 1.15, 2.2, 2.5), (10.2, 1.27, 1.13, 1.0, 2.2, 2.4),
+    (11.1, .93, .90, .83, 2.2, 2.2), (12.0, .73, .70, .68, 2.1, 2.1), (12.6, .78, .73, .72, 2.1, 2.1),
+    (13.4, 1.00, .88, .88, 2.1, 2.2), (14.3, 1.10, .95, .95, 2.1, 2.2), (15.3, 1.00, .87, .84, 2.1, 2.2),
+    (16.4, .78, .68, .62, 2.1, 2.1), (17.6, .50, .45, .40, 2.0, 2.0), (18.9, .25, .24, .20, 2.0, 2.0),
+    (20.2, .07, .07, .06, 2.0, 2.0)])
+S0, S1 = SEC[0, 0], SEC[-1, 0]
+sec = PchipInterpolator(SEC[:, 0], SEC[:, 1:])
+_t = np.linspace(S0, S1, 1600)
+CL = np.c_[-_t, _ys(_t), _zs(_t)]
+TAN = np.gradient(CL, axis=0); TAN /= np.linalg.norm(TAN, axis=1, keepdims=True)     # towards the tail
+LAT = np.cross(np.array([0, 0, 1.0]), -TAN); LAT /= np.linalg.norm(LAT, axis=1, keepdims=True)  # left
+UP = np.cross(-TAN, LAT)
+CT = cKDTree(CL)
+
+
+def frame(s):
+    i = int(np.argmin(np.abs(_t - s)))
+    return CL[i], -TAN[i], LAT[i], UP[i]                # origin, forward, left, up
+
+
+def place(s, fwd, left, up):
+    o, f, l, u = frame(s)
+    return o + fwd * f + left * l + up * u
+
+
+def axis_coords(P):
+    _, i = CT.query(P, workers=-1)
+    d = P - CL[i]
+    ax = np.einsum('ij,ij->i', d, TAN[i])
+    return _t[i] + np.where((i > 0) & (i < len(_t) - 1), ax, 0), ax, np.einsum('ij,ij->i', d, LAT[i]), np.einsum('ij,ij->i', d, UP[i]), i
+
+
+def trunk(P):
+    s, ax, y, z, i = axis_coords(P)
+    sc = np.clip(s, S0, S1)
+    a, zt, zb, nt, nb = sec(sc).T
+    w = sstep(-.25, .25, z / np.maximum(a, .05))
+    b = zb + (zt - zb) * w; n = nb + (nt - nb) * w
+    k = ((np.abs(y) / a) ** n + (np.abs(z) / b) ** n) ** (1 / n)
+    r = np.sqrt(y * y + z * z)
+    cap = np.where(i == 0, np.maximum(-ax, 0) / .46, np.where(i == len(_t) - 1, np.maximum(ax, 0) / .12, 0))
+    k = np.sqrt(k * k + cap * cap); r = np.sqrt(r * r + np.where(cap > 0, ax * ax, 0))
+    d = np.where(k > 1e-3, r * (1 - 1 / np.maximum(k, 1e-3)), -b)
+    d = np.maximum(d, -np.minimum(a, b))
+    # mouth: from the snout tip back to below the hind edge of the eye, a shallow smile
+    h = z + (_zs(sc) - np.interp(sc, [0, .6, 1.2, 1.7, 2.05], [2.34, 2.34, 2.42, 2.55, 2.60]))
+    m = sstep(2.1, 1.85, s)
+    d = d + m * (.05 * np.exp(-(h / .035) ** 2) - .022 * np.exp(-((h - .10) / .07) ** 2) - .015 * np.exp(-((h + .10) / .07) ** 2))
+    # the snout's side falls away below a ridge from eye to nostril; the crown dips between the eyes
+    d = d + .055 * np.exp(-((s - .92) / .30) ** 2 - ((z - .22) / .20) ** 2) * sstep(.3, .5, np.abs(y))
+    d = d + .05 * np.exp(-((s - 1.35) / .45) ** 2 - (y / .22) ** 2) * (z > 0)
+    # soft skin folds: gular fold and neck, flank wrinkles low on the side
+    lo = sstep(.25, -.35, z)
+    d = d + .035 * lo * np.exp(-((s - 3.75 - .25 * z) / .07) ** 2) + .02 * lo * np.exp(-((s - 4.35 - .2 * z) / .07) ** 2)
+    # the tail's rings: fat segments with narrow grooves
+    tl = sstep(12.3, 13.0, s) * sstep(19.6, 17.5, s)
+    ph = (s - 12.3) / .40
+    d = d + tl * .055 * np.sqrt(np.clip(a, 0, 1)) * (np.abs(np.cos(np.pi * ph)) ** 7 - .12)
+    # back: a faint groove along the spine between the long muscles
+    bk = sstep(4.6, 6.0, s) * sstep(12, 10.5, s) * (z > 0)
+    d = d + bk * .03 * np.exp(-(y / .16) ** 2)
+    return d
+
+
+def ell(P, c, M, r):
+    q = (P - c) @ np.asarray(M).T / np.asarray(r)
+    k0 = np.linalg.norm(q, axis=1); k1 = np.linalg.norm(q / np.asarray(r), axis=1)
+    return k0 * (k0 - 1) / np.maximum(k1, 1e-9)
+
+
+def cone(P, a, b, ra, rb):
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    ba = b - a; t = np.clip((P - a) @ ba / (ba @ ba), 0, 1)
+    return np.linalg.norm(P - a - t[:, None] * ba, axis=1) - (ra + (rb - ra) * t)
+
+
+# ------------------------------------------------ eyes
+EYES = []
+for sd in (1, -1):
+    o, f, l, u = frame(1.52)
+    c = place(1.50, 0, sd * .60, .47)
+    out = unit(.26 * f + sd * l + .16 * u)
+    fw = unit(f - out * (f @ out)); upv = np.cross(out, fw) * 1.0
+    upv *= np.sign(upv @ u)
+    EYES.append(dict(c=c, out=out, f=fw, u=upv, side=sd))
+R_EYE, OPEN = .42, (.365, .295)
+
+# ------------------------------------------------ limbs
+def limb(kind, sd, J, toes):
+    return dict(kind=kind, side=sd, J=[np.array(j, float) * [1, sd, 1] for j in J], fan=toes)
+
+
+LIMBS = [  # shoulder/hip, elbow/knee, wrist/ankle, palm centre;  heading of the middle toe (deg from +x, outward)
+    limb('arm', 1, [(-5.25, .62, 1.80), (-5.85, 1.85, 1.62), (-5.05, 2.40, .42), (-4.78, 2.52, .17)], 35),
+    limb('arm', -1, [(-5.15, .62, 1.80), (-4.95, 1.92, 1.60), (-4.05, 2.42, .42), (-3.80, 2.54, .17)], 30),
+    limb('leg', 1, [(-11.05, .50, 1.58), (-9.95, 1.90, 1.62), (-10.75, 2.60, .46), (-10.40, 2.80, .17)], 40),
+    limb('leg', -1, [(-11.15, .50, 1.58), (-10.75, 2.05, 1.58), (-11.95, 2.50, .46), (-11.68, 2.74, .17)], 48)]
+R = {'arm': dict(root=.50, mid=.43, joint=.33, low=.345, wrist=.225, palm=.28),
+     'leg': dict(root=.62, mid=.56, joint=.39, low=.41, wrist=.235, palm=.29)}
+TOES = {'arm': ([-78, -38, 0, 36, 74], [.55, .72, .80, .74, .58]),
+        'leg': ([-62, -28, 0, 28, 82], [.58, .80, .98, 1.00, .70])}      # first digit is the inner one
+
+
+def toe_paths(m):
+    P = m['J'][3]; sd = m['side']; out = []
+    ang, ln = TOES[m['kind']]
+    rp = R[m['kind']]['palm']
+    for a, le in zip(ang, ln):
+        th = np.radians((m['fan'] + a)) * sd
+        d = np.array([np.cos(th), np.sin(th), 0]); side = np.array([-d[1], d[0], 0]) * np.sign(a + .01) * sd
+        b = P + d * rp * .72 + [0, 0, 0]
+        p = [b, b + d * le * .36 + [0, 0, .035], b + d * le * .70 + side * -.02 + [0, 0, -.02], b + d * le + side * -.05]
+        for q, z in zip(p, (.15, .175, .115, .075)):
+            q[2] = z
+        out.append(np.array(p))
+    return out
+
+
+def limb_d(P, m):
+    S, E, W, H = m['J']; r = R[m['kind']]; sd = m['side']
+    leg = m['kind'] == 'leg'
+    mu = S + (E - S) * .5; ml = E + (W - E) * .32
+    d = cone(P, S, mu, r['root'], r['mid'])
+    d = smin(d, cone(P, mu, E, r['mid'], r['joint']), .15)
+    # elbow/knee: skin over bone, slightly pointed
+    d = smin(d, cone(P, E, ml, r['joint'], r['low']), .12)
+    d = smin(d, cone(P, ml, W, r['low'], r['wrist']), .15)
+    d = smin(d, cone(P, W, H + [0, 0, .06], r['wrist'], r['wrist'] * .8), .12)
+    d = smin(d, ell(P, H, np.eye(3), (r['palm'], r['palm'], .135)), .14)
+    if leg:   # thigh muscle behind, calf
+        d = smin(d, ell(P, S + (E - S) * .42 + [-.16, 0, -.06], frame_to(E - S), (.85, .42, .46)), .25)
+        d = smin(d, ell(P, E + (W - E) * .35 + [-.07, 0, .02], frame_to(W - E), (.55, .27, .30)), .15)
+    else:
+        d = smin(d, ell(P, E + (W - E) * .30 + [-.03, 0, 0], frame_to(W - E), (.5, .25, .27)), .12)
+    for p in toe_paths(m):
+        t = cone(P, p[0], p[1], .11, .092)
+        t = smin(t, cone(P, p[1], p[2], .092, .078), .03)
+        t = smin(t, cone(P, p[2], p[3], .078, .076), .03)
+        dr = unit(p[3] - p[2])
+        t = smin(t, cone(P, p[3], p[3] + dr * .13 + [0, 0, -.01], .040, .010), .03)      # claw
+        d = smin(d, t, .07)
+    return d
+
+
+def frame_to(v):
+    x = unit(v); y = unit(np.cross([0, 0, 1.0], x)); return np.array([x, y, np.cross(x, y)])
+
+
+# ------------------------------------------------ evaluation on a grid, every part only in its own box
+class Grid:
+    def __init__(s, lo, hi, h):
+        s.h = h; s.lo = np.array(lo); s.n = np.ceil((np.array(hi) - lo) / h).astype(int) + 1
+        s.v = np.full(s.n, 1.0, np.float32)
+
+    def op(s, lo, hi, fn):
+        a = np.clip(((np.array(lo) - s.lo) / s.h).astype(int), 0, s.n - 1); b = np.clip(((np.array(hi) - s.lo) / s.h).astype(int) + 1, 1, s.n)
+        for x0 in range(a[0], b[0], 40):
+            x1 = min(x0 + 40, b[0])
+            g = np.stack(np.meshgrid(*[s.lo[k] + s.h * np.arange(*r) for k, r in enumerate(((x0, x1), (a[1], b[1]), (a[2], b[2])))], indexing='ij'), -1)
+            cur = s.v[x0:x1, a[1]:b[1], a[2]:b[2]]
+            P = g.reshape(-1, 3)
+            cur[...] = fn(P, cur.ravel().astype(float)).reshape(cur.shape)
+
+
+def build(h=VOX):
+    from skimage.measure import marching_cubes
+    G = Grid((-21, -4.3, -.1), (.4, 4.3, 4.3), h)
+    y = CL[:, 1]
+    near = lambda f: (lambda P, c: _near(P, c, f))
+
+    def _near(P, c, f):
+        m = CT.query(P, distance_upper_bound=2.0, workers=-1)[0] < 2.0
+        c[m] = f(P[m]); return c
+    G.op((-21, -2.2, -.1), (.4, 3.2, 4.3), near(trunk))
+    for e in EYES:       # bulging lid, its opening, a raised rim
+        R3 = np.array([e['f'], e['u'], e['out']])
+
+        def f(P, c, e=e, R3=R3):
+            d = smin(c, ell(P, e['c'], R3, (.54, .47, .45)), .18)
+            q = (P - e['c']) @ R3.T
+            q3 = np.linalg.norm(q, axis=1)
+            el = np.sqrt((q[:, 0] / OPEN[0]) ** 2 + (q[:, 1] / OPEN[1]) ** 2)
+            op = np.maximum((el - 1) * .28, .10 - q[:, 2])
+            d = smax(d, -op, .03)
+            rim = np.sqrt(((el - 1.17) * .33) ** 2 + (q3 - .465) ** 2) - .066
+            return smin(d, np.where(q[:, 2] > 0, rim, 1.0), .035)
+        G.op(e['c'] - .9, e['c'] + .9, f)
+    for sd in (1, -1):   # nostril, ear
+        n = place(.46, .20, sd * .36, .16); ear = place(3.02, 0, sd * 1.36, .10)
+        o, fr, lt, up = frame(3.0)
+        Me = np.array([unit(fr + .35 * up), lt, unit(up - .35 * fr)])
+        G.op(n - .3, n + .3, lambda P, c: smax(smin(c, ell(P, n, np.eye(3), (.12, .09, .09)), .12), -ell(P, n + [.0, sd * .09, .02], np.eye(3), (.075, .07, .055)), .03))
+        G.op(ear - .6, ear + .6, lambda P, c: smax(c, -ell(P, ear, Me, (.095, .22, .26)), .08))
+    for m in LIMBS:
+        pts = np.vstack(m['J'] + toe_paths(m))
+        G.op(pts.min(0) - .9, pts.max(0) + .9, lambda P, c, m=m: smin(c, limb_d(P, m), .28))
+    V, F, _, _ = marching_cubes(G.v, 0.0, spacing=(h,) * 3)
+    V = V + G.lo
+    q = V[F]; vol = np.einsum('ij,ij->i', q[:, 0], np.cross(q[:, 1], q[:, 2])).sum()
+    return V.astype(float), (F if vol > 0 else F[:, ::-1])          # faces look outwards
+
+
+def biggest(V, F):
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    n, l = connected_components(coo_matrix((np.ones(len(F) * 2), (F[:, [0, 1]].ravel(), F[:, [1, 2]].ravel())), shape=(len(V),) * 2), directed=False)
+    k = np.bincount(l).argmax(); keep = l == k
+    ix = np.cumsum(keep) - 1
+    return V[keep], ix[F[keep[F[:, 0]]]], n
+
+
+def normals(V, F):
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]); N = np.zeros_like(V)
+    for k in range(3):
+        np.add.at(N, F[:, k], fn)
+    return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+
+
+def limb_dist(V):
+    d = np.full(len(V), 9.0); t = np.full(len(V), 9.0)
+    for m in LIMBS:
+        S, E, W, H = m['J']
+        d = np.minimum(d, np.minimum(cone(V, S + (E - S) * .35, E, .5, .42), cone(V, E, W, .42, .28)))
+        t = np.minimum(t, np.linalg.norm((V - H) * [1, 1, 1], axis=1))
+    return d, t
+
+
+def tubercles(V, F, N):
+    """the raised knobs: rows of domes over back, flanks, tail and limbs, small on the head, none on
+    the belly, snout, hands and feet"""
+    rng = np.random.default_rng(4)
+    s, ax, y, z, _ = axis_coords(V)
+    a, zt, zb, _, _ = sec(np.clip(s, S0, S1)).T
+    dl, dh = limb_dist(V)
+    onlimb = sstep(.10, .02, dl) * (np.abs(y) > a * .8)
+    dors = sstep(-.45, .05, z / zb)
+    head = sstep(3.6, 2.4, s)
+    size = dors * sstep(.9, 2.2, s) * sstep(20, 18, s) * (1 - .55 * head)
+    size = np.maximum(size * (1 - onlimb), onlimb * .62 * sstep(-.35, .3, N[:, 2])) * sstep(.55, .95, dh)
+    for e in EYES:
+        size *= sstep(.5, .75, np.linalg.norm(V - e['c'], axis=1))
+    A = np.nonzero(size > .15)[0]; A = rng.permutation(A)
+    pitch = np.where(onlimb > .5, .20, np.where(s < 3.4, .20, .25))
+    left = np.ones(len(V), bool); seeds = []
+    T = cKDTree(V)
+    for i in A:                                        # poisson-disc on the surface
+        if left[i]:
+            seeds.append(i); left[T.query_ball_point(V[i], pitch[i] * .92)] = False
+    seeds = np.array(seeds); st = cKDTree(V[seeds])
+    d, j = st.query(V)
+    rad = (.072 + .045 * size[seeds]) * rng.uniform(.85, 1.15, len(seeds))
+    hgt = .07 * size[seeds]
+    u = np.clip(d / rad[j], 0, 1)
+    return hgt[j] * (1 - u * u) ** 1.7, len(seeds)
+
+
+def paint(V, N, hgt):
+    lin = lambda *c: (np.array(c) / 255.) ** 2.2
+    s, ax, y, z, _ = axis_coords(V)
+    a, zt, zb, _, _ = sec(np.clip(s, S0, S1)).T
+    dl, dh = limb_dist(V)
+    li = (sstep(.34, .05, dl) * sstep(.70, 1.15, np.abs(y) / a))[:, None]
+    mix = lambda p, q, t: p * (1 - t) + q * t
+    yel, org, whi, ink, pin = lin(214, 166, 66), lin(208, 144, 66), lin(226, 214, 200), lin(34, 25, 21), lin(226, 188, 172)
+    up = sstep(-.55, -.05, z / zb)[:, None]
+    tail = sstep(12.95, 13.2, s)[:, None]
+    base = mix(yel, lin(236, 206, 104), sstep(3.6, 2.0, s)[:, None])            # paler head
+    base = mix(base, org, sstep(10.6, 12.2, s)[:, None])
+    base = mix(base, whi, tail)
+    base = mix(whi, base, np.maximum(up, tail))
+    base = mix(base, org, li)
+    base = mix(base, base * 1.12 + .03, np.clip(hgt / .06, 0, 1)[:, None])       # knobs catch paler pigment
+    rng = np.random.default_rng(9)
+    ok = np.nonzero((up[:, 0] > .75) & (s < 13.4))[0]
+    T = cKDTree(V); left = np.ones(len(V), bool); sd, rd = [], []
+    for i in rng.permutation(ok)[:60000]:
+        if left[i]:
+            r = (.085 if s[i] < 3.2 else .07 if li[i, 0] > .5 else .15) * rng.uniform(.75, 1.25)
+            sd.append(i); rd.append(r); left[T.query_ball_point(V[i], r * (3.1 if s[i] < 3.2 else 4.2))] = False
+    st = cKDTree(V[sd]); d, j = st.query(V, k=2)
+    wob = .022 * (np.sin(V @ [21, 9, 14]) + np.sin(V @ [-11, 24, 7]))
+    sp = np.max(sstep(1.2, .85, (d + wob[:, None]) / np.array(rd)[j]), 1) * up[:, 0]
+    for e in EYES:
+        sp = sp * sstep(.50, .62, np.linalg.norm(V - e['c'], axis=1))
+    band = sstep(-.15, .15, np.sin((s - 13.1) * 2 * np.pi / 1.15) + .25 * np.sin(y * 5 + s)) * tail[:, 0] * sstep(-.9, -.4, z / zb)
+    c = mix(base, ink, np.maximum(sp, band)[:, None])
+    c = mix(pin, c, sstep(.42, .85, dh)[:, None])
+    lip = sstep(-.10, .10, V[:, 2] - np.interp(s, [0, .6, 1.2, 1.7, 2.05, 3], [2.34, 2.34, 2.42, 2.55, 2.60, 2.4]))
+    c = mix(mix(whi, c, .12), c, np.where(s < 3.3, lip, 1)[:, None])
+    for e in EYES:
+        q = np.linalg.norm(V - e['c'], axis=1); c = mix(lin(226, 214, 158), c, sstep(.50, .545, q)[:, None])
+        c = mix(ink, c, sstep(.435, .465, q)[:, None])
+    for sgn in (1, -1):
+        c = mix(lin(150, 70, 66), c, sstep(.14, .24, np.linalg.norm((V - place(3.02, 0, sgn * 1.28, .10)) * [1.6, 1, .8], axis=1))[:, None])
+    return np.clip(c, 0, 1)
+
+
+if __name__ == '__main__':
+    os.makedirs(OUT, exist_ok=True); t0 = time.time()
+    V, F = build()
+    V, F, n = biggest(V, F)
+    N = normals(V, F)
+    h, k = tubercles(V, F, N); C = paint(V, N, h)
+    from scipy.sparse import coo_matrix
+    A = coo_matrix((np.ones(len(F) * 3), (F.ravel(), np.roll(F, 1, 1).ravel())), shape=(len(V),) * 2).tocsr(); A = A + A.T
+    A = A.multiply(1 / np.asarray(A.sum(1))).tocsr()
+    Ns = N
+    for _ in range(12):                            # push along calm normals, or knobs in folds collide
+        Ns = .5 * Ns + .5 * (A @ Ns)
+    Ns /= np.linalg.norm(Ns, axis=1, keepdims=True)
+    V = V + Ns * (h * np.clip(np.sum(N * Ns, 1) * 2.5 - 1.5, 0, 1))[:, None]
+    for _ in range(2):
+        V = .6 * V + .4 * (A @ V)
+    print(k, 'tubercles')
+    np.savez(os.path.join(OUT, 'sculpt.npz'), V=V, F=F, C=C.astype('f4'), eye_f=[e['f'] for e in EYES], eye_c=[e['c'] for e in EYES], eye_out=[e['out'] for e in EYES], eye_u=[e['u'] for e in EYES], eye_r=R_EYE)
+    print(f'{len(V)} verts {len(F)} tris, {n} pieces, z min {V[:, 2].min():.2f}, {time.time() - t0:.0f} s')
