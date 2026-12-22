@@ -13,13 +13,13 @@ body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,"Apple SD Got
 #v{position:fixed;inset:0;touch-action:none}
 canvas{display:block;outline:none}
 #ui{position:fixed;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;color:var(--mute);font-size:13px}
-.btns{display:flex;gap:8px}
+.btns,.btns div{display:flex;gap:8px}
 button{pointer-events:auto;font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 14px;cursor:pointer;transition:transform .12s cubic-bezier(.2,.8,.2,1);-webkit-tap-highlight-color:transparent;user-select:none}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 button:active{transform:scale(.96)}
 button:focus{outline:none}
 button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
-@media(max-width:560px){.btns{gap:6px}button{padding:0 11px}#ui>span{display:none}#ui{justify-content:flex-end}}
+@media(max-width:640px){.btns{flex-direction:column;align-items:flex-end}#ui{align-items:flex-end;justify-content:flex-end}#ui>span{display:none}#ui>.on{display:block;position:absolute;left:0;bottom:12px}}
 #load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 </style>
@@ -27,7 +27,7 @@ button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 <body>
 <div id="load">모델 불러오는 중…</div>
 <div id="v"></div>
-<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="clay" type="button" aria-pressed="false">형태만</button><button id="blink" type="button" aria-pressed="false">눈 감기</button><button id="top" type="button">위</button><button id="face" type="button">얼굴</button><button id="reset" type="button">전체</button></div></div>
+<div id="ui"><span id="hint">드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><div><button id="clay" type="button" aria-pressed="false">형태만</button><button id="blink" type="button" aria-pressed="false">눈 감기</button><button id="walk" type="button" aria-pressed="false">걷기</button><button id="pose" type="button" aria-pressed="false">자세</button></div><div><button id="top" type="button">위</button><button id="face" type="button">얼굴</button><button id="reset" type="button">전체</button></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
@@ -62,12 +62,62 @@ const lids=[];let shut=0,held=false,blinkAt=performance.now()+2500,blinkT=-1;
 const setLids=k=>{for(const m of lids){const d=m.morphTargetDictionary,w=m.morphTargetInfluences;w[d.half]=k<.5?k*2:2-k*2;w[d.closed]=k<.5?0:k*2-1}};
 const eyeBtn=document.getElementById('blink');
 eyeBtn.addEventListener('click',()=>{held=!held;blinkT=-1;eyeBtn.setAttribute('aria-pressed',held)});
+// the skeleton: idle and walk crossfade; in pose mode a grabbed part is turned at its joints to follow the pointer,
+// and leaving the mode eases back into the animation
+const calmly=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+let mixer=null,acts={},mesh=null,walking=false,posing=false,poseW=0,drag=null;const bones=[];
+const walkBtn=document.getElementById('walk'),poseBtn=document.getElementById('pose'),hint=document.getElementById('hint'),hint0=hint.textContent;
+const setWalk=on=>{if(on&&posing)setPose(false);walking=on;walkBtn.setAttribute('aria-pressed',on)};
+const setPose=on=>{if(on&&walking)setWalk(false);posing=on;drag=null;poseBtn.setAttribute('aria-pressed',on);hint.classList.toggle('on',on);hint.textContent=on?'고개·꼬리·다리를 잡고 끌기':hint0;r.domElement.style.cursor='';
+  if(on){for(const b of bones)b.pose.copy(b.o.quaternion);poseW=1}};
+walkBtn.addEventListener('click',()=>{if(mixer)setWalk(!walking)});
+poseBtn.addEventListener('click',()=>{if(mixer)setPose(!posing)});
+const LIMIT={head:35,neck:32,tail:32,_upper:55,_lower:60},ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),plane=new THREE.Plane();
+const aim=e=>{const q=r.domElement.getBoundingClientRect();ndc.set((e.clientX-q.left)/q.width*2-1,1-(e.clientY-q.top)/q.height*2);ray.setFromCamera(ndc,cam)};
+const chainOf=n=>{let m;
+  if(n==='head'||n==='neck')return['head','neck'];
+  if(m=n.match(/^tail(\d)/))return[0,1,2,3].map(i=>+m[1]-i).filter(i=>i>0).map(i=>'tail'+i);
+  if(m=n.match(/^((?:arm|leg)_[LR])_(\w+)/))return m[2]==='upper'?[m[1]+'_upper']:[m[1]+'_lower',m[1]+'_upper'];
+  return null};
+box.addEventListener('pointerdown',e=>{
+  if(!posing||!mesh||drag||!e.isPrimary||e.button)return;
+  aim(e);const h=ray.intersectObject(mesh,false)[0];if(!h)return;
+  const g=mesh.geometry.attributes,sum={};
+  for(const v of[h.face.a,h.face.b,h.face.c])for(const c of['X','Y','Z','W']){const n=mesh.skeleton.bones[g.skinIndex['get'+c](v)].name;sum[n]=(sum[n]||0)+g.skinWeight['get'+c](v)}
+  const n=Object.keys(sum).reduce((a,b)=>sum[a]>=sum[b]?a:b),names=chainOf(n);if(!names)return;
+  const hold=mesh.skeleton.bones.find(b=>b.name===n);
+  drag={id:e.pointerId,hold,local:hold.worldToLocal(h.point.clone()),to:h.point.clone(),chain:names.map(k=>bones.find(b=>b.o.name===k))};
+  plane.setFromNormalAndCoplanarPoint(cam.getWorldDirection(new THREE.Vector3()),h.point);
+  glide=null;ctl.enabled=false;box.setPointerCapture(e.pointerId);r.domElement.style.cursor='grabbing';
+},true);
+box.addEventListener('pointermove',e=>{if(drag&&e.pointerId===drag.id){aim(e);ray.ray.intersectPlane(plane,drag.to)}});
+const drop=e=>{if(drag&&e.pointerId===drag.id)drag=null;if(!drag){ctl.enabled=true;r.domElement.style.cursor=''}};
+box.addEventListener('pointerup',drop);box.addEventListener('pointercancel',drop);
+const vA=new THREE.Vector3(),vB=new THREE.Vector3(),vC=new THREE.Vector3(),qA=new THREE.Quaternion(),qB=new THREE.Quaternion(),qI=new THREE.Quaternion();
+const pull=dt=>{for(const b of drag.chain){
+  b.o.updateWorldMatrix(true,true);b.o.getWorldPosition(vC);
+  vA.copy(drag.local);drag.hold.localToWorld(vA).sub(vC).normalize();vB.copy(drag.to).sub(vC).normalize();
+  qA.setFromUnitVectors(vA,vB);qA.slerp(qI,1-Math.min(1,dt*9));
+  b.o.parent.getWorldQuaternion(qB);qA.premultiply(qB.clone().invert()).multiply(qB);b.o.quaternion.premultiply(qA);
+  const a=b.o.quaternion.angleTo(b.rest);if(a>b.max)b.o.quaternion.copy(b.rest.clone().slerp(b.o.quaternion,b.max/a));
+  b.pose.copy(b.o.quaternion)}};
+const animate=dt=>{
+  for(const b of bones)b.o.quaternion.copy(b.base);
+  const calm=calmly(),to=walking?1:0;let w=acts.walk.getEffectiveWeight();w+=Math.max(-dt/.4,Math.min(dt/.4,to-w));
+  acts.walk.setEffectiveWeight(w);acts.idle.setEffectiveWeight(1-w);
+  acts.idle.timeScale=calm?0:1;acts.walk.timeScale=1.15;
+  mixer.update(posing?0:dt);
+  poseW=posing?1:calm?0:Math.max(0,poseW-dt/.55);const k=poseW*poseW*(3-2*poseW);
+  for(const b of bones){b.base.copy(b.o.quaternion);if(k)b.o.quaternion.slerp(b.pose,k)}
+  if(drag)pull(dt)};
 const clay=document.getElementById('clay');let skin=null,map=null,plain=false;
 clay.addEventListener('click',()=>{if(!skin)return;plain=!plain;clay.setAttribute('aria-pressed',plain);
   skin.map=plain?null:map;skin.color.set(plain?0x8f867b:0xffffff);skin.needsUpdate=true;for(const p of pale){p.m.color.copy(plain?skin.color:p.c);p.m.map=plain?null:p.t;p.m.needsUpdate=true}});
 const got=g=>{
   const m=g.scene;scene.add(m);
-  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&o.material.name==='lid'&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone(),t:o.material.map});if(o.morphTargetInfluences){lids.push(o);o.frustumCulled=false}if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.4:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
+  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&o.material.name==='lid'&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone(),t:o.material.map});if(o.isMesh)o.frustumCulled=false;if(o.isBone){const k=Object.keys(LIMIT).find(k=>o.name.includes(k));bones.push({o,rest:o.quaternion.clone(),base:o.quaternion.clone(),pose:o.quaternion.clone(),max:(LIMIT[k]||0)*Math.PI/180})}if(o.isSkinnedMesh&&o.material.name==='skin')mesh=o;if(o.morphTargetInfluences)lids.push(o);if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.4:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
+  mixer=new THREE.AnimationMixer(m);
+  for(const n of['idle','walk']){acts[n]=mixer.clipAction(g.animations.find(a=>a.name===n));acts[n].play().setEffectiveWeight(n==='idle'?1:0)}
   const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
   fit();
   // the whole gecko across the narrower side of the screen (portrait phones too)
@@ -83,7 +133,7 @@ const got=g=>{
 fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader();
 // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
-gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/2ef2b14f14d28ed1b7f8ca0cb406b539',got,prog,fail));
+gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/15900af7f56b7e747ab7d3a7a3fc6293',got,prog,fail));
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{
@@ -92,8 +142,9 @@ const tick=now=>{
   if(glide){glide.t=Math.min(1,glide.t+dt/.7);const k=ease(glide.t);
     cam.position.lerpVectors(glide.p0,glide.v.pos,k);ctl.target.lerpVectors(glide.t0,glide.v.tgt,k);
     if(glide.t>=1)glide=null}
+  if(mixer)animate(dt);
   if(lids.length){
-    const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const calm=calmly();
     if(!held&&!calm&&blinkT<0&&now>blinkAt){blinkT=0}
     let to=held?1:0;
     if(blinkT>=0){blinkT+=dt;to=blinkT<.2?1:0;if(blinkT>.2){blinkT=-1;blinkAt=now+3500+Math.random()*4500}}

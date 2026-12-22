@@ -1,7 +1,7 @@
 """high-resolution sculpt -> web GLB: decimated mesh, its fine relief and paint baked to textures"""
 import bpy, os, math
 import numpy as np
-OUT = os.environ.get('OUT', '/tmp/gecko'); GLB = os.environ['GLB']; D = np.load(OUT + '/sculpt.npz')
+OUT = os.environ.get('OUT', '/tmp/gecko'); D = np.load(OUT + '/sculpt.npz')
 TRIS, TEX = 120000, 3072
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 4; sc.cycles.use_denoising = False
@@ -37,7 +37,7 @@ ims = {}
 for k in ('col', 'nrm'):
     im = bpy.data.images.new(k, TEX, TEX, alpha=False); im.colorspace_settings.name = 'sRGB' if k == 'col' else 'Non-Color'
     t = ln.new('ShaderNodeTexImage'); t.image = im; ims[k] = t
-sel(hi, lo); bk = sc.render.bake; bk.use_selected_to_active = True; bk.cage_extrusion = .04; bk.max_ray_distance = .09; bk.margin = 24
+sel(hi, lo); bk = sc.render.bake; bk.use_selected_to_active = True; bk.cage_extrusion = .02; bk.max_ray_distance = .05; bk.margin = 24
 ln.active = ims['nrm']; bpy.ops.object.bake(type='NORMAL')
 l.new(em.outputs[0], n['Material Output'].inputs['Surface']); sc.cycles.samples = 2
 ln.active = ims['col']; bpy.ops.object.bake(type='EMIT')
@@ -138,6 +138,8 @@ HEAD, NAPE = .93, np.array([-4.6, .01, 2.18])
 def shrink(P):
     ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
     w = ss(-4.5, -3.2, P[:, 0]) * ss(.95, 1.35, P[:, 2]); return NAPE + (P - NAPE) * (1 - (1 - HEAD) * w)[:, None]
+P = np.empty(len(lo.data.vertices) * 3, 'f4'); lo.data.vertices.foreach_get('co', P)
+lo.data.attributes.new('rest', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', P)          # the sculpt's own coordinates, for rig.py
 for o in objs:
     if o is not lo and not o.data.shape_keys: sel(o); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     for co in ([k.data for k in o.data.shape_keys.key_blocks] if o.data.shape_keys else []) + [o.data.vertices]:
@@ -158,6 +160,9 @@ for o in objs[3:]:
         kb['half'].keyframe_insert('value', frame=fr); kb['closed'].keyframe_insert('value', frame=fr)
     o.data.shape_keys.animation_data.action.name = 'blink'
 sc.frame_set(1)
-sel(*objs)
-bpy.ops.export_scene.gltf(filepath=GLB, export_format='GLB', use_selection=True, export_image_format='JPEG', export_jpeg_quality=88, export_animations=True, export_morph=True, export_morph_normal=True, export_frame_range=False)
-print('tris', len(lo.data.polygons), os.path.getsize(GLB) // 1024, 'KB')
+for im in bpy.data.images:
+    if im.source == 'GENERATED': im.pack()
+for o in list(sc.collection.objects):
+    if o not in objs: bpy.data.objects.remove(o)
+bpy.ops.wm.save_as_mainfile(filepath=OUT + '/model.blend')
+print('tris', len(lo.data.polygons))

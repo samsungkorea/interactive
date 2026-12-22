@@ -187,7 +187,7 @@ def limb(kind, sd, J, toes):
 
 LIMBS = [  # shoulder/hip, elbow/knee, wrist/ankle, palm centre;  heading of the middle toe (deg from +x, outward)
     limb('arm', 1, [(-5.25, .62, 1.80), (-5.85, 1.85, 1.62), (-5.05, 2.40, .42), (-4.78, 2.52, .17)], 35),
-    limb('arm', -1, [(-5.15, .62, 1.80), (-4.95, 1.92, 1.60), (-4.05, 2.42, .42), (-3.80, 2.54, .17)], 30),
+    limb('arm', -1, [(-5.15, .62, 1.80), (-4.95, 2.04, 1.60), (-4.05, 2.42, .42), (-3.80, 2.54, .17)], 30),
     limb('leg', 1, [(-11.05, .50, 1.58), (-9.95, 1.90, 1.62), (-10.75, 2.60, .46), (-10.40, 2.80, .17)], 40),
     limb('leg', -1, [(-11.15, .50, 1.58), (-10.75, 2.05, 1.58), (-11.95, 2.50, .46), (-11.68, 2.74, .17)], 48)]
 R = {'arm': dict(root=.50, mid=.43, joint=.33, low=.345, wrist=.225, palm=.28),
@@ -363,7 +363,7 @@ def paint(V, N, hgt):
     s, ax, y, z, _ = axis_coords(V)
     a, zt, zb, _, _ = sec(np.clip(s, S0, S1)).T
     dl, dh = limb_dist(V)
-    li = (sstep(.34, .05, dl) * sstep(.70, 1.15, np.abs(y) / a))[:, None]
+    li = (sstep(.34, .05, dl) * sstep(.70, 1.15, np.abs(y) / a) * sstep(-.03, .22, trunk(V)))[:, None]      # not the flank behind the elbow
     mix = lambda p, q, t: p * (1 - t) + q * t
     yel, org, whi, ink, pin = lin(214, 166, 66), lin(208, 144, 66), lin(226, 214, 200), lin(34, 25, 21), lin(226, 188, 172)
     up = sstep(-.55, -.05, z / zb); hd = sstep(3.9, 3.2, s)
