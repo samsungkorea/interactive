@@ -75,7 +75,7 @@ for i in range(2):
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 bv = BVHTree.FromPolygons(D['V'].tolist(), D['F'].tolist())
-CF, CR = D['corners']; NU, NO, NL, NI = 49, 16, 7, 10
+CF, CR = D['corners']; NU, NO, NL, NI = 49, 44, 7, 10
 li_ = bpy.data.images.new('lid', 4, 64); g = np.linspace(0, 1, 64)[:, None]; k = np.clip((g - .22) / .40, 0, 1); k = k * k * (3 - 2 * k)
 li_.pixels.foreach_set(np.repeat(np.c_[np.array([.93, .825, .42]) * (1 - k) + np.array([.93, .885, .69]) * k, np.ones(64)][:, None], 4, 1).astype('f4').ravel())
 ld = bpy.data.materials.new('lid'); ld.use_nodes = True; q = ld.node_tree.nodes['Principled BSDF']; q.inputs['Roughness'].default_value = .55
@@ -105,6 +105,8 @@ def lid(i, upper, t):
     def sheet(v):
         d = R * (1 - v) + T * v; d /= np.linalg.norm(d, axis=1)[:, None]
         k = 1 - (1 - v) ** 2.2; r = r0 * (1 - k) + rl * k; r = np.maximum(r, re_ + .020 * np.minimum(1, w * 3) + .004) + .016 * np.sin(np.pi * v) * w ** .5
+        if upper:                                              # as it is drawn down, the skin lies in fine creases along the lip
+            f = 2 * np.pi * (5 * v ** 1.5 + .22 * np.sin(uu * 7) + .13 * np.sin(uu * 17 + 1)); r = r + .0034 * (1 + .5 * np.sin(uu * 11 + v * 9)) * t * w * np.clip(v / .15, 0, 1) * np.clip((.95 - v) / .12, 0, 1) * (np.abs(np.sin(f / 2)) - .64)
         return d, r
     P = []
     for v in np.linspace(0, 1, NO): d, r = sheet(v); P.append(d * (r + hl * (.5 + .5 * v))[:, None])

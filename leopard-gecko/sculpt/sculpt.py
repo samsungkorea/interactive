@@ -376,12 +376,17 @@ def paint(V, N, hgt):
     base = mix(base, org, li)
     base = mix(base, base * .45 + .55 * lin(246, 222, 142), .75 * sstep(.004, .035, hgt)[:, None])       # knobs catch paler pigment
     rng = np.random.default_rng(9)
-    ok = np.nonzero((up[:, 0] > .75) & (s < 13.4))[0]
+    eld = np.full(len(V), 9.0)                            # distance from the lids: a spot is either whole or not there
+    for e in EYES:
+        q = (V - e['c']) @ np.array([e['f'], e['u'], e['out']]).T; el = eye_opening(q)[0]
+        eld = np.minimum(eld, np.where((q[:, 2] > 0) & (np.linalg.norm(q, axis=1) < .9), el, 9))
+    ok = np.nonzero((up[:, 0] > .75) & (s < 13.4) & (eld > .19))[0]
     T = cKDTree(V); left = np.ones(len(V), bool); sd, rd = [], []
     for i in rng.permutation(ok)[:60000]:
         if left[i]:
             body = s[i] >= 3.2 and li[i, 0] <= .5
             r = rng.choice([.075, .11, .15, .19], p=[.2, .3, .3, .2]) * rng.uniform(.9, 1.1) if body else (rng.choice([.07, .10, .13]) if s[i] < 3.2 else .07) * rng.uniform(.85, 1.15)
+            if eld[i] < 1: r = min(r, (eld[i] - .10) / 1.25)
             sd.append(i); rd.append(r)
             if body and r > .1 and rng.random() < .55:       # many are two or three run together
                 for _ in range(rng.integers(1, 3)):
@@ -392,8 +397,6 @@ def paint(V, N, hgt):
     wob = np.where(s < 3.6, .007, .016) * (np.sin(V @ [21, 9, 14]) + np.sin(V @ [-11, 24, 7]))
     rd = np.array(rd) * np.where(s[sd] < 1.1, .72, 1)
     sp = np.max(sstep(1.2, .85, (d + wob[:, None]) / np.array(rd)[j]), 1) * up[:, 0]
-    for e in EYES:
-        sp = sp * sstep(.54, .62, np.linalg.norm(V - e['c'], axis=1))
     lipz = V[:, 2] - mouth_z(s)                                                       # freckles along both lips
     A_ = np.nonzero((s > .25) & (s < 3.3) & (lipz > -.50) & (lipz < .24) & (np.abs(lipz) > .05) & (np.abs(y) > .55 * a * sstep(.5, .9, s)))[0]; fr = []
     for i in rng.permutation(A_)[:4000]:
