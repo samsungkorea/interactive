@@ -34,7 +34,7 @@ button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 <script>
 {
 // camera of the reference photo the model was fitted to (renders/camera.json)
-const PC={"XS":28,"K":0.08289473684210526,"E":0.20943951023931956,"YG":88.7,"PW":235,"PH":132,"offset":[-11.055650277489265,-0.044667080492904354,0.0]};
+const PC={"XS":28,"K":0.08289473684210526,"E":0.20943951023931956,"YG":88.7,"PW":235,"PH":132,"offset":[-10.995392717421055,-1.6689300537109375e-06,0.0]};
 const box=document.getElementById('v'),load=document.getElementById('load');
 const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
 r.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -83,7 +83,7 @@ const got=g=>{
 fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader();
 // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
-gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/602100199f959cc8e1dc2a16f936c72a',got,prog,fail));
+gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/21ee6a8e36725cb147306791ebfb3515',got,prog,fail));
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{
