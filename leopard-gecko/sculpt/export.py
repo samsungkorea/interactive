@@ -48,8 +48,8 @@ def noise(sy, sx):
 def ridge(sy, sx, wob, w):                                     # thin branching threads, running out sideways from the slit
     n = noise(sy, sx); W = [np.arange(N)[:, None] + wob * noise(26, 26) + 90 * yy * np.abs(xx), np.arange(N)[None] + wob * noise(26, 26)]
     return np.clip(1 - np.abs(map_coordinates(n, np.broadcast_arrays(*W), order=1, mode='wrap')) / w, 0, 1)
-sil = .62 * ridge(6, 20, 9, .42) + .42 * ridge(4, 11, 6, .36) + .30 * ridge(10, 30, 12, .30)
-sil = sil * np.clip(.75 + .28 * noise(34, 34), .15, 1.3) * np.clip((.93 - r) / .45, 0, 1) ** .8
+sil = .95 * ridge(9, 15, 12, .34) + .45 * ridge(5, 8, 7, .30)
+sil = sil * np.clip(.85 + .18 * noise(34, 34), .4, 1.3) * np.clip((.93 - r) / .45, 0, 1) ** .8
 sil = np.maximum(sil, .55 * np.exp(-((dp - .018) / .010) ** 2) * (np.abs(yy) < .72) * np.clip(.55 + .45 * noise(14, 14), .1, 1))      # bright rim of the pupil
 c = np.array([.020, .018, .017]) + np.array([.44, .415, .35]) * np.clip(sil, 0, 1)[..., None] ** 1.25
 c = c * np.clip((.90 - r) / .12, .05, 1)[..., None]
