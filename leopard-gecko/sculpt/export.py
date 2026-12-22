@@ -27,7 +27,7 @@ l.new(geo.outputs['Position'], vo.inputs['Vector']); l.new(vo.outputs['Distance'
 em = n.new('ShaderNodeEmission'); l.new(vc.outputs[0], em.inputs[0]); me.materials.append(m)
 sel(lo); d = lo.modifiers.new('d', 'DECIMATE'); d.ratio = TRIS / len(F); bpy.ops.object.modifier_apply(modifier='d')
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(75), island_margin=.005); bpy.ops.object.mode_set(mode='OBJECT')
-lm = bpy.data.materials.new('skin'); lm.use_nodes = True; lo.data.materials.clear(); lo.data.materials.append(lm); ln, ll = lm.node_tree.nodes, lm.node_tree.links
+lm = bpy.data.materials.new('skin'); lm.use_nodes = True; lm.use_backface_culling = True; lo.data.materials.clear(); lo.data.materials.append(lm); ln, ll = lm.node_tree.nodes, lm.node_tree.links
 ims = {}
 for k in ('col', 'nrm'):
     im = bpy.data.images.new(k, TEX, TEX, alpha=False); im.colorspace_settings.name = 'sRGB' if k == 'col' else 'Non-Color'
