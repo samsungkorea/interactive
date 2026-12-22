@@ -132,9 +132,9 @@ for i in range(2):
     for nm_, PP in (('half', P1), ('closed', P2)):
         o.shape_key_add(name=nm_).data.foreach_set('co', PP.astype('f4').ravel())
     objs.append(o)
-# the head to scale: seen from above it is 21 % of the body's length across, so all of it (eyes and lids too) shrinks
+# the head to scale: seen from above it is some 23 % of the body's length across, so all of it (eyes and lids too) shrinks
 # towards the nape, easing out along the neck; the hands beside it are left alone
-HEAD, NAPE = .85, np.array([-4.6, .01, 2.18])
+HEAD, NAPE = .93, np.array([-4.6, .01, 2.18])
 def shrink(P):
     ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
     w = ss(-4.5, -3.2, P[:, 0]) * ss(.95, 1.35, P[:, 2]); return NAPE + (P - NAPE) * (1 - (1 - HEAD) * w)[:, None]
