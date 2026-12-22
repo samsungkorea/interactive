@@ -44,25 +44,65 @@ g = np.zeros((N, N)); th = np.arctan2(yy, xx)
 for i in range(40):
     a0, k, w = rng.uniform(0, 6.28), rng.uniform(0, 3.14), rng.uniform(16, 42); g += np.sin(w * (np.cos(k) * xx + np.sin(k) * yy) + a0) / 6
 vein = np.clip(1 - np.abs(g) / .45, 0, 1)[..., None]
-c = np.array([.40, .385, .33]) * (1 - .45 * np.clip(r / .85, 0, 1))[..., None]; c = c * (1 - .6 * vein)
+c = np.array([.085, .08, .072]) * (1 - .45 * np.clip(r / .85, 0, 1))[..., None]; c = c * (1 - .55 * vein)
 c *= np.clip((.90 - r) / .10, .06, 1)[..., None]
-hw = (.085 + .025 * np.cos(yy * 22)) * np.sqrt(np.clip(1 - (yy / .74) ** 2, 0, 1)); p = np.clip((hw + .012 - np.abs(xx)) / .015, 0, 1)[..., None]
+hw = (.125 + .012 * np.cos(yy * 22)) * np.sqrt(np.clip(1 - (yy / .74) ** 2, 0, 1)); p = np.clip((hw + .012 - np.abs(xx)) / .015, 0, 1)[..., None]
 c = c * (1 - p) + .004 * p
 ei = bpy.data.images.new('eye', N, N); ei.pixels.foreach_set(np.dstack([np.clip(c, 0, 1) ** (1 / 2.2), np.ones((N, N))]).astype('f4').ravel())
 e = bpy.data.materials.new('eye'); e.use_nodes = True; t = e.node_tree.nodes.new('ShaderNodeTexImage'); t.image = ei
 q = e.node_tree.nodes['Principled BSDF']; e.node_tree.links.new(t.outputs[0], q.inputs['Base Color']); q.inputs['Roughness'].default_value = .07
-objs = [lo]
+objs = [lo]; re_ = float(D['eye_r'])
 for i in range(2):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=float(D['eye_r']), location=D['eye_c'][i]); o = bpy.context.object; o.name = f'eye_{i}'
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=re_, location=D['eye_c'][i]); o = bpy.context.object; o.name = f'eye_{i}'
     bpy.ops.object.shade_smooth(); o.data.materials.append(e)
     uv = o.data.uv_layers.active.data
     for lp in o.data.loops:
-        w = np.array(o.data.vertices[lp.vertex_index].co) / float(D['eye_r']); uv[lp.index].uv = (w @ D['eye_f'][i] * .5 / .95 + .5, w @ D['eye_u'][i] * .5 / .95 + .5)
+        w = np.array(o.data.vertices[lp.vertex_index].co) / re_; uv[lp.index].uv = (w @ D['eye_f'][i] * .5 / .95 + .5, w @ D['eye_u'][i] * .5 / .95 + .5)
     objs.append(o)
+# the eyelids: a leopard gecko, unlike most geckos, has real ones. Two folds of skin each, tucked under the rim
+# when open; shape keys "half" and "closed" slide them over the eyeball (two steps, so they follow its curve)
+ld = bpy.data.materials.new('lid'); ld.use_nodes = True; q = ld.node_tree.nodes['Principled BSDF']
+q.inputs['Base Color'].default_value = (.80, .72, .43, 1); q.inputs['Roughness'].default_value = .55
+NA, NB = 41, 22
+def lid(i, upper, t):
+    """t 0 open .. 1 closed; the lids meet a little below the middle"""
+    al = np.linspace(.10, math.pi - .10, NA)[:, None]; v = np.linspace(0, 1, NB)[None]
+    edge = np.radians(62 + (-14 - 62) * t) if upper else np.radians(-58 + (-14 + 58) * t)
+    back = np.radians(88 if upper else -84)
+    be = back + (edge - back) * v
+    r = re_ + .014 + (.012 if upper else .006) + .016 * np.exp(-((1 - v) / .10) ** 2) * np.sin(al) + .004 * np.sin(v * 34) * t * np.sin(al) * (v < .85)
+    r = r - .03 * np.clip((v - .97) / .03, 0, 1) * np.sin(al)               # the edge turns in onto the eye
+    fw, up, ot = D['eye_f'][i], D['eye_u'][i], D['eye_out'][i]
+    P = r[..., None] * (np.cos(al)[..., None] * fw + np.sin(al)[..., None] * (np.cos(be)[..., None] * ot + np.sin(be)[..., None] * up))
+    return (P + D['eye_c'][i]).reshape(-1, 3)
+for i in range(2):
+    P0, P1, P2 = (np.vstack([lid(i, True, t), lid(i, False, t)]) for t in (0, .5, 1)); fc = []
+    for k in (0, NA * NB):
+        for x in range(NA - 1):
+            for y in range(NB - 1):
+                j = k + x * NB + y; f4 = [j, j + 1, j + NB + 1, j + NB]
+                nn = np.cross(P1[f4[1]] - P1[j], P1[f4[2]] - P1[j]); fc.append(f4 if nn @ (P1[j] - D['eye_c'][i]) > 0 else f4[::-1])
+    lm_ = bpy.data.meshes.new(f'eyelids_{i}'); lm_.from_pydata(P0.tolist(), [], fc); lm_.shade_smooth(); lm_.materials.append(ld)
+    o = bpy.data.objects.new(f'eyelids_{i}', lm_); sc.collection.objects.link(o)
+    o.shape_key_add(name='open'); 
+    for nm_, PP in (('half', P1), ('closed', P2)):
+        o.shape_key_add(name=nm_).data.foreach_set('co', PP.astype('f4').ravel())
+    objs.append(o)
+from mathutils import Matrix
+MT = Matrix.Diagonal((.01, .01, .01, 1)) @ Matrix.Translation((10.2, 0, 0))
 for o in objs:
-    for v in o.data.vertices: pass
-    sel(o); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    o.data.transform(__import__('mathutils').Matrix.Diagonal((.01, .01, .01, 1)) @ __import__('mathutils').Matrix.Translation((10.2, 0, 0)))
+    if not o.data.shape_keys:
+        sel(o); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    o.data.transform(MT, shape_keys=True)
+# a blink, as an animation of the lids
+sc.render.fps = 30
+for o in objs[3:]:
+    kb = o.data.shape_keys.key_blocks
+    for fr, h, cl in ((1, 0, 0), (4, 1, 0), (7, 0, 1), (10, 0, 1), (14, 1, 0), (19, 0, 0)):
+        kb['half'].value, kb['closed'].value = h, cl
+        kb['half'].keyframe_insert('value', frame=fr); kb['closed'].keyframe_insert('value', frame=fr)
+    o.data.shape_keys.animation_data.action.name = 'blink'
+sc.frame_set(1)
 sel(*objs)
-bpy.ops.export_scene.gltf(filepath=GLB, export_format='GLB', use_selection=True, export_image_format='JPEG', export_jpeg_quality=88, export_animations=False)
+bpy.ops.export_scene.gltf(filepath=GLB, export_format='GLB', use_selection=True, export_image_format='JPEG', export_jpeg_quality=88, export_animations=True, export_morph=True, export_morph_normal=True, export_frame_range=False)
 print('tris', len(lo.data.polygons), os.path.getsize(GLB) // 1024, 'KB')

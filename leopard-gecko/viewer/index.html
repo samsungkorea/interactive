@@ -19,7 +19,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 button:active{transform:scale(.96)}
 button:focus{outline:none}
 button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
-@media(max-width:560px){#ui>span{display:none}#ui{justify-content:flex-end}}
+@media(max-width:560px){.btns{gap:6px}button{padding:0 11px}#ui>span{display:none}#ui{justify-content:flex-end}}
 #load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 </style>
@@ -27,7 +27,7 @@ button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 <body>
 <div id="load">모델 불러오는 중…</div>
 <div id="v"></div>
-<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="clay" type="button" aria-pressed="false">형태만</button><button id="top" type="button">위</button><button id="face" type="button">얼굴</button><button id="reset" type="button">전체</button></div></div>
+<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="clay" type="button" aria-pressed="false">형태만</button><button id="blink" type="button" aria-pressed="false">눈 감기</button><button id="top" type="button">위</button><button id="face" type="button">얼굴</button><button id="reset" type="button">전체</button></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
@@ -56,12 +56,18 @@ const go=name=>{const v=views[name];if(!v)return;
 ctl.addEventListener('start',()=>{glide=null});
 for(const [id,v] of [['reset','home'],['top','top'],['face','face']])document.getElementById(id).addEventListener('click',()=>go(v));
 // form only: the same mesh and relief in one plain clay colour
+const pale=[];
+// the eyelids: "half" then "closed", so they slide over the eyeball; a blink now and then
+const lids=[];let shut=0,held=false,blinkAt=performance.now()+2500,blinkT=-1;
+const setLids=k=>{for(const m of lids){const d=m.morphTargetDictionary,w=m.morphTargetInfluences;w[d.half]=k<.5?k*2:2-k*2;w[d.closed]=k<.5?0:k*2-1}};
+const eyeBtn=document.getElementById('blink');
+eyeBtn.addEventListener('click',()=>{held=!held;blinkT=-1;eyeBtn.setAttribute('aria-pressed',held)});
 const clay=document.getElementById('clay');let skin=null,map=null,plain=false;
 clay.addEventListener('click',()=>{if(!skin)return;plain=!plain;clay.setAttribute('aria-pressed',plain);
-  skin.map=plain?null:map;skin.color.set(plain?0x8f867b:0xffffff);skin.needsUpdate=true});
+  skin.map=plain?null:map;skin.color.set(plain?0x8f867b:0xffffff);skin.needsUpdate=true;for(const p of pale)p.m.color.copy(plain?skin.color:p.c)});
 const got=g=>{
   const m=g.scene;scene.add(m);
-  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.8:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
+  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&o.material.name==='lid'&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone()});if(o.morphTargetInfluences){lids.push(o);o.frustumCulled=false}if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.8:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
   const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
   fit();
   // the whole gecko across the narrower side of the screen (portrait phones too)
@@ -77,7 +83,7 @@ const got=g=>{
 fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader();
 // on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
-gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/1e397267a29a11031ece21ef7c21430a',got,prog,fail));
+gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/e3321fe483300bd3331b2be33d77de99',got,prog,fail));
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{
@@ -86,6 +92,13 @@ const tick=now=>{
   if(glide){glide.t=Math.min(1,glide.t+dt/.7);const k=ease(glide.t);
     cam.position.lerpVectors(glide.p0,glide.v.pos,k);ctl.target.lerpVectors(glide.t0,glide.v.tgt,k);
     if(glide.t>=1)glide=null}
+  if(lids.length){
+    const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(!held&&!calm&&blinkT<0&&now>blinkAt){blinkT=0}
+    let to=held?1:0;
+    if(blinkT>=0){blinkT+=dt;to=blinkT<.2?1:0;if(blinkT>.2){blinkT=-1;blinkAt=now+3500+Math.random()*4500}}
+    if(calm)shut=to;else{const step=dt/(to>shut?.13:.2);shut+=Math.max(-step,Math.min(step,to-shut))}
+    setLids(shut)}
   ctl.update();r.render(scene,cam);
 };
 requestAnimationFrame(tick);
