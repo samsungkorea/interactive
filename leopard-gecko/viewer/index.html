@@ -150,7 +150,7 @@ fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader(),tl=new THREE.TextureLoader();
 // on the site the files sit next to this folder; as a claude.ai artifact they are uploaded assets
 const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
-Promise.all([first(gl,['../leopard_gecko.glb','/_blob/b665fca7a31d55f762dc33f219b81f8f'],prog),first(tl,['../textures/tangerine.jpg','/_blob/a957bb4bb093e55071a3788c83e5dc95']).catch(()=>null)]).then(([g,t])=>got(g,t)).catch(e=>{console.error(e);fail()});
+Promise.all([first(gl,['../leopard_gecko.glb','/_blob/6465ea4222d53e3192b29e3e1227e984'],prog),first(tl,['../textures/tangerine.jpg','/_blob/88421f7bdc11acdd00a21c48e81157b8']).catch(()=>null)]).then(([g,t])=>got(g,t)).catch(e=>{console.error(e);fail()});
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{

@@ -37,9 +37,9 @@ _ys, _zs = CubicSpline(AX[:, 0], AX[:, 1]), PchipInterpolator(AX[:, 0], AX[:, 2]
 #        s    half-width  up    down   n(top) n(bottom)
 SEC = np.array([
     # head: outline from the close-up on the rock, a long straight wedge with a thin flat jaw; widths from above
-    (.36, .42, .42, .37, 2.1, 2.2), (.50, .50, .50, .425, 2.1, 2.2), (.70, .61, .61, .475, 2.2, 2.2), (1.0, .74, .77, .53, 2.5, 2.3),
-    (1.5, .91, .97, .56, 2.8, 2.6), (2.0, 1.22, 1.10, .66, 3.1, 2.9), (2.5, 1.4, 1.19, .74, 3.2, 3.0),
-    (3.0, 1.44, 1.21, .78, 3.1, 3.0), (3.5, 1.27, 1.14, 0.8, 2.7, 2.7), (4.1, 0.98, 1.04, 0.83, 2.3, 2.2),
+    (.36, .42, .42, .37, 2.1, 2.2), (.50, .50, .50, .425, 2.1, 2.2), (.70, .61, .61, .475, 2.2, 2.2), (1.0, .72, .77, .53, 2.5, 2.3),
+    (1.5, .80, .97, .56, 2.8, 2.6), (2.0, 1.06, 1.10, .66, 3.1, 2.9), (2.5, 1.33, 1.19, .74, 3.2, 3.0),
+    (3.0, 1.47, 1.21, .78, 3.1, 3.0), (3.5, 1.27, 1.14, 0.8, 2.7, 2.7), (4.1, 0.98, 1.04, 0.83, 2.3, 2.2),
     (4.7, 0.89, 0.99, 0.89, 2.1, 2.1), (5.4, 1.0, 1.09, 1.0, 2.2, 2.2), (6.5, 1.25, 1.32, 1.14, 2.2, 2.3),
     (7.6, 1.46, 1.41, 1.22, 2.2, 2.4), (8.6, 1.52, 1.40, 1.24, 2.2, 2.4), (9.6, 1.37, 1.28, 1.15, 2.2, 2.4), (10.4, 1.14, 1.10, .98, 2.2, 2.3),
     (11.1, .95, .90, .83, 2.2, 2.2), (12.0, .73, .70, .68, 2.1, 2.1), (12.6, .87, .80, .78, 2.1, 2.1),
@@ -151,7 +151,7 @@ def cone(P, a, b, ra, rb):
 EYES = []
 for sd in (1, -1):
     o, f, l, u = frame(1.50)
-    c = place(1.50, 0, sd * .645, .50)
+    c = place(1.50, 0, sd * .45, .53)
     out = unit(.36 * f + sd * l + .14 * u)
     f = unit(f * [1, 1, 0]); u = np.array([0, 0, 1.0])
     fw = unit(f - out * (f @ out)); upv = np.cross(out, fw) * 1.0
@@ -336,7 +336,7 @@ def tubercles(V, F, N):
     onlimb = sstep(.10, .02, dl) * (np.abs(y) > a * .8)
     dors = sstep(-.45, .05, z / zb)
     head = sstep(3.6, 2.4, s)
-    size = dors * sstep(.9, 2.2, s) * sstep(20, 18, s) * (1 - .58 * head) * sstep(1.75, 2.5, s)
+    size = dors * sstep(.9, 2.2, s) * sstep(20, 18, s) * (1 - .58 * head) * sstep(1.35, 2.3, s)
     size = np.maximum(size * (1 - onlimb), onlimb * .42 * sstep(-.35, .3, N[:, 2])) * sstep(.55, .95, dh)
     tl = s > 12.5                                          # on the tail one row to a ring, near its hind edge, front half only
     size = np.where(tl, size * .62 * sstep(17.4, 16.0, s) * (np.abs(rings(s) % 1 - .66) < .10), size)
@@ -475,11 +475,11 @@ def tangerine(V, N, hgt):
     sp = np.max(sstep(1.15, .88, (np.linalg.norm(q, axis=2) + .014 * c3[:, None]) / np.array(rd)[j]), 1) * sstep(-.85, -.6, z / zb) * (s > 13)
     sp = np.maximum(sp, sstep(20.0, 20.1, s + .05 * c3))
     # a few dark specks: lips, and faint smudges on the crown
-    A_ = np.nonzero((s > .3) & (s < 2.4) & (np.abs(lipz) < .20) & (np.abs(lipz) > .05) & (np.abs(y) > .55 * a * sstep(.5, .9, s)))[0]; fr = []
+    A_ = np.nonzero((s > .75) & (s < 2.4) & (np.abs(lipz) < .20) & (np.abs(lipz) > .05) & (np.abs(y) > .55 * a * sstep(.5, .9, s)))[0]; fr = []
     for i in rng.permutation(A_)[:3000]:
         if all(np.linalg.norm(V[i] - V[k]) > .34 for k in fr): fr.append(i)
     fr = np.array(fr)[rng.random(len(fr)) < .55]; dd, jj = cKDTree(V[fr]).query(V); sp = np.maximum(sp, .8 * sstep(1.2, .8, (dd + .008 * c3) / rng.uniform(.035, .075, len(fr))[jj]))
-    c = mix(base, lin(126, 84, 40), (.42 * sstep(.35, 1.5, c2 + .5 * c3) * sstep(3.0, 2.2, s) * sstep(0, .3, z))[:, None])
+    c = mix(base, lin(126, 84, 40), (.16 * sstep(.35, 1.5, c2 + .5 * c3) * sstep(3.0, 2.2, s) * sstep(0, .3, z))[:, None])
     c = mix(c, ink, sp[:, None])
     foot = mix(lin(196, 124, 72), lin(218, 188, 170), sstep(.55, .15, V[:, 2])[:, None] * sstep(.22, .55, dh)[:, None])
     c = mix(foot, c, sstep(.45, 1.0, dh)[:, None])

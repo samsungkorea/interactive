@@ -110,7 +110,7 @@ def lid(i, upper, t):
         d = R * (1 - v) + T * v; d /= np.linalg.norm(d, axis=1)[:, None]
         k = 1 - (1 - v) ** 2.2; r = r0 * (1 - k) + rl * k; r = np.maximum(r, re_ + .020 * np.minimum(1, w * 3) + .004) + .016 * np.sin(np.pi * v) * w ** .5
         if upper:                                              # as it is drawn down, the skin lies in fine creases along the lip
-            f = 2 * np.pi * (5 * v ** 1.5 + .22 * np.sin(uu * 7) + .13 * np.sin(uu * 17 + 1)); r = r + .0034 * (1 + .5 * np.sin(uu * 11 + v * 9)) * t * w * np.clip(v / .15, 0, 1) * np.clip((.95 - v) / .12, 0, 1) * (np.abs(np.sin(f / 2)) - .64)
+            f = 2 * np.pi * (5 * v ** 1.5 + .22 * np.sin(uu * 7) + .13 * np.sin(uu * 17 + 1)); r = r + .0022 * (1 + .5 * np.sin(uu * 11 + v * 9)) * t * w * np.clip(v / .15, 0, 1) * np.clip((.95 - v) / .12, 0, 1) * (np.abs(np.sin(f / 2)) - .64)
         return d, r
     P = []
     for v in np.linspace(0, 1, NO): d, r = sheet(v); P.append(d * (r + hl * (.5 + .5 * v))[:, None])
