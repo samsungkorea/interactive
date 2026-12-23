@@ -20,13 +20,18 @@ button:active{transform:scale(.96)}
 button:focus{outline:none}
 button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 @media(max-width:640px){.btns{flex-direction:column;align-items:flex-end}#ui{align-items:flex-end;justify-content:flex-end}#ui>span{display:none}#ui>.on{display:block;position:absolute;left:0;bottom:12px}}
+#morph{position:fixed;top:14px;left:16px;display:flex;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--btn)}
+#morph button{position:relative;border:0;background:none;height:40px;color:var(--mute);transition:color .2s,transform .12s cubic-bezier(.2,.8,.2,1)}
+#morph button[aria-pressed=true]{background:none;color:var(--bg)}
+#morph i{position:absolute;top:3px;bottom:3px;left:0;border-radius:7px;background:var(--ink);transition:transform .28s cubic-bezier(.3,.9,.3,1),width .28s cubic-bezier(.3,.9,.3,1)}
 #load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
-@media(prefers-reduced-motion:reduce){button{transition:none}}
+@media(prefers-reduced-motion:reduce){button,#morph button,#morph i{transition:none}}
 </style>
 </head>
 <body>
 <div id="load">모델 불러오는 중…</div>
 <div id="v"></div>
+<div id="morph" role="group" aria-label="모프"><i></i><button type="button" aria-pressed="true">탠저린</button><button type="button" aria-pressed="false">하이옐로우</button></div>
 <div id="ui"><span id="hint">드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><div><button id="clay" type="button" aria-pressed="false">형태만</button><button id="blink" type="button" aria-pressed="false">눈 감기</button><button id="walk" type="button" aria-pressed="false">걷기</button><button id="pose" type="button" aria-pressed="false">자세</button></div><div><button id="top" type="button">위</button><button id="face" type="button">얼굴</button><button id="reset" type="button">전체</button></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -113,11 +118,22 @@ const animate=dt=>{
 const clay=document.getElementById('clay');let skin=null,map=null,plain=false;
 clay.addEventListener('click',()=>{if(!skin)return;plain=!plain;clay.setAttribute('aria-pressed',plain);
   skin.map=plain?null:map;skin.color.set(plain?0x8f867b:0xffffff);skin.needsUpdate=true;for(const p of pale){p.m.color.copy(plain?skin.color:p.c);p.m.map=plain?null:p.t;p.m.needsUpdate=true}});
-const got=g=>{
+// two colour morphs on one mesh: the skin shader fades between its own map and the tangerine one
+const fade={k:{value:1}},morphBtns=[...document.querySelectorAll('#morph button')],pill=document.querySelector('#morph i');let morph=0;
+const movePill=()=>{const b=morphBtns[morph];pill.style.width=b.offsetWidth+'px';pill.style.transform=`translateX(${b.offsetLeft}px)`};
+const setMorph=i=>{morph=i;morphBtns.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));movePill()};
+morphBtns.forEach((b,i)=>b.addEventListener('click',()=>setMorph(i)));new ResizeObserver(movePill).observe(morphBtns[0].parentNode);
+const twoMaps=(mat,tex)=>{tex.flipY=false;tex.encoding=THREE.sRGBEncoding;tex.anisotropy=r.capabilities.getMaxAnisotropy();
+  mat.onBeforeCompile=s=>{s.uniforms.map2={value:tex};s.uniforms.fade=fade.k;
+    s.fragmentShader='uniform sampler2D map2;uniform float fade;\n'+s.fragmentShader.replace('#include <map_fragment>','#ifdef USE_MAP\ndiffuseColor*=mix(texture2D(map,vUv),texture2D(map2,vUv),fade);\n#endif')};mat.needsUpdate=true};
+const lidMap=()=>{const c=document.createElement('canvas');c.width=4;c.height=64;const x=c.getContext('2d'),g=x.createLinearGradient(0,64,0,0);
+  for(const [t,q] of [[0,'#cf8322'],[.22,'#cf8322'],[.62,'#e8ba5c'],[1,'#e8ba5c']])g.addColorStop(t,q);x.fillStyle=g;x.fillRect(0,0,4,64);return new THREE.CanvasTexture(c)};
+const got=(g,tex)=>{
   const m=g.scene;scene.add(m);
   m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&o.material.name==='lid'&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone(),t:o.material.map});if(o.isMesh)o.frustumCulled=false;if(o.isBone){const k=Object.keys(LIMIT).find(k=>o.name.includes(k));bones.push({o,rest:o.quaternion.clone(),base:o.quaternion.clone(),pose:o.quaternion.clone(),max:(LIMIT[k]||0)*Math.PI/180})}if(o.isSkinnedMesh&&o.material.name==='skin')mesh=o;if(o.morphTargetInfluences)lids.push(o);if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.4:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
   mixer=new THREE.AnimationMixer(m);
   for(const n of['idle','walk']){acts[n]=mixer.clipAction(g.animations.find(a=>a.name===n));acts[n].play().setEffectiveWeight(n==='idle'?1:0)}
+  if(tex){twoMaps(skin,tex);twoMaps(pale[0].m,lidMap())}else{document.getElementById('morph').remove()}
   const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
   fit();
   // the whole gecko across the narrower side of the screen (portrait phones too)
@@ -131,9 +147,10 @@ const got=g=>{
   load.remove();
 },prog=e=>{load.textContent=e.total?`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`:`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`},
 fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
-const gl=new THREE.GLTFLoader();
-// on the site the model sits next to this folder; as a claude.ai artifact it is an uploaded asset
-gl.load('../leopard_gecko.glb',got,prog,()=>gl.load('/_blob/15900af7f56b7e747ab7d3a7a3fc6293',got,prog,fail));
+const gl=new THREE.GLTFLoader(),tl=new THREE.TextureLoader();
+// on the site the files sit next to this folder; as a claude.ai artifact they are uploaded assets
+const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
+Promise.all([first(gl,['../leopard_gecko.glb','/_blob/b665fca7a31d55f762dc33f219b81f8f'],prog),first(tl,['../textures/tangerine.jpg','/_blob/a957bb4bb093e55071a3788c83e5dc95']).catch(()=>null)]).then(([g,t])=>got(g,t)).catch(e=>{console.error(e);fail()});
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{
@@ -142,6 +159,7 @@ const tick=now=>{
   if(glide){glide.t=Math.min(1,glide.t+dt/.7);const k=ease(glide.t);
     cam.position.lerpVectors(glide.p0,glide.v.pos,k);ctl.target.lerpVectors(glide.t0,glide.v.tgt,k);
     if(glide.t>=1)glide=null}
+  {const to=morph?0:1,k=fade.k;k.value=calmly()?to:k.value+Math.max(-dt/.35,Math.min(dt/.35,to-k.value))}
   if(mixer)animate(dt);
   if(lids.length){
     const calm=calmly();

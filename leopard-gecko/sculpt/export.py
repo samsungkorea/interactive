@@ -23,6 +23,7 @@ V, F = D['V'], D['F']; me = mesh(V, F)
 hi = bpy.data.objects.new('hi', me); sc.collection.objects.link(hi)
 lo = bpy.data.objects.new('leopard_gecko', mesh(D['V'], D['F'])); sc.collection.objects.link(lo)
 a = me.color_attributes.new('col', 'FLOAT_COLOR', 'POINT'); a.data.foreach_set('color', np.c_[D['C'], np.ones(len(V))].astype('f4').ravel())
+a = me.color_attributes.new('col2', 'FLOAT_COLOR', 'POINT'); a.data.foreach_set('color', np.c_[D['C2'], np.ones(len(V))].astype('f4').ravel())
 m = bpy.data.materials.new('hi'); m.use_nodes = True; n, l = m.node_tree.nodes, m.node_tree.links
 b = n['Principled BSDF']; vc = n.new('ShaderNodeVertexColor'); vc.layer_name = 'col'
 geo = n.new('ShaderNodeNewGeometry'); vo = n.new('ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = 13      # the small scales between the knobs
@@ -41,6 +42,9 @@ sel(hi, lo); bk = sc.render.bake; bk.use_selected_to_active = True; bk.cage_extr
 ln.active = ims['nrm']; bpy.ops.object.bake(type='NORMAL')
 l.new(em.outputs[0], n['Material Output'].inputs['Surface']); sc.cycles.samples = 2
 ln.active = ims['col']; bpy.ops.object.bake(type='EMIT')
+# the second morph shares mesh and UVs: only another colour texture, kept beside the GLB for the viewer to swap in
+MORPH = os.environ.get('MORPH', OUT); im = bpy.data.images.new('tangerine', TEX, TEX, alpha=False); t = ln.new('ShaderNodeTexImage'); t.image = im; ln.active = t; vc.layer_name = 'col2'; bpy.ops.object.bake(type='EMIT')
+im.filepath_raw = MORPH + '/tangerine.jpg'; im.file_format = 'JPEG'; im.save(quality=88); ln.remove(t); bpy.data.images.remove(im)
 pb = ln['Principled BSDF']; pb.inputs['Roughness'].default_value = .55; pb.inputs['Specular IOR Level'].default_value = .3
 nm = ln.new('ShaderNodeNormalMap'); ll.new(ims['col'].outputs[0], pb.inputs['Base Color']); ll.new(ims['nrm'].outputs[0], nm.inputs['Color']); ll.new(nm.outputs[0], pb.inputs['Normal'])
 # eyes: dark iris netted with fine silver threads, scalloped slit pupil; the texture is laid flat across the eye

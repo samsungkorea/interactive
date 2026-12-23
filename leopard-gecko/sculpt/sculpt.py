@@ -417,21 +417,73 @@ def paint(V, N, hgt):
     lip = sstep(-.10, .10, V[:, 2] - mouth_z(s))
     c = mix(mix(whi, c, .12), c, np.where(s < 3.3, lip, 1)[:, None])
     c = mix(c, ink * 1.3, (frk * (1 - lip) * (s < 3.4))[:, None])
+    return finish(V, c, ink, lin(192, 164, 144), lin(236, 226, 176))
+
+
+def finish(V, c, ink, claw, rim):
+    """what every colour morph shares: claws, nostrils, the rims of the eyes, the ears"""
+    lin = lambda *c: (np.array(c) / 255.) ** 2.2
+    mix = lambda p, q, t: p * (1 - t) + q * t
     for m in LIMBS:                                      # claws: horn-coloured
         for p in toe_paths(m):
             dr = unit((p[3] - p[2]) * [1, 1, 0]); t_ = (V - p[3]) @ dr
-            c = mix(c, lin(192, 164, 144), (sstep(.05, .10, t_) * (np.linalg.norm(V - p[3], axis=1) < .32) * (np.abs((V - p[3]) @ [-dr[1], dr[0], 0]) < .07))[:, None])
+            c = mix(c, claw, (sstep(.05, .10, t_) * (np.linalg.norm(V - p[3], axis=1) < .32) * (np.abs((V - p[3]) @ [-dr[1], dr[0], 0]) < .07))[:, None])
     for sgn in (1, -1):                                  # nostrils: dark surround, pink inside
         n = place(.42, .16, sgn * .30, .22); dn = np.linalg.norm((V - n) / [1, 1, 1.1], axis=1)
         c = mix(c, ink * 1.6, (.6 * sstep(.19, .12, dn) * (V[:, 2] > n[2] - .05))[:, None]); c = mix(c, lin(158, 84, 84), sstep(.095, .06, dn)[:, None])
     for e in EYES:
         q = (V - e['c']) @ np.array([e['f'], e['u'], e['out']]).T; el, an, co = eye_opening(q); on = q[:, 2] > 0
         c = mix(c, c * .62, (np.exp(-((el - .100) / .020) ** 2) * on)[:, None])                  # the crease round the lids
-        c = mix(c, lin(236, 226, 176), (sstep(.035, .015, el) * on)[:, None])
+        c = mix(c, rim, (sstep(.035, .015, el) * on)[:, None])
         c = mix(c, ink, (sstep(.475, .455, np.linalg.norm(q, axis=1)) * on)[:, None])
     for sgn in (1, -1):
         c = mix(lin(150, 70, 66), c, sstep(.85, 1.02, np.linalg.norm((V - place(2.81, 0, sgn * 1.44, .20)) / [.19, .36, .32], axis=1))[:, None])
     return np.clip(c, 0, 1)
+
+
+def tangerine(V, N, hgt):
+    """the tangerine morph: plain orange with paler knobs, a carrot tail, then lilac white with scattered black marks"""
+    lin = lambda *c: (np.array(c) / 255.) ** 2.2
+    mix = lambda p, q, t: p * (1 - t) + q * t
+    s, ax, y, z, _ = axis_coords(V); a, zt, zb, _, _ = sec(np.clip(s, S0, S1)).T; dl, dh = limb_dist(V); rng = np.random.default_rng(21)
+    body, deep, head, limb_, carrot = lin(194, 113, 12), lin(176, 88, 8), lin(196, 120, 34), lin(200, 126, 42), lin(188, 76, 12)
+    whi, lil, ink = lin(224, 212, 200), lin(200, 193, 200), lin(30, 23, 22)
+    def cloud(f, seed):                                                       # soft blotches, wavelength about 6 / f cm
+        q = np.random.default_rng(seed); k = q.normal(size=(9, 3)); k /= np.linalg.norm(k, axis=1)[:, None]; return np.sin(V @ (k * f * q.uniform(.6, 1.5, (9, 1))).T + q.uniform(0, 6.3, 9)).sum(1) / 2.1
+    c1, c2, c3 = cloud(2.2, 1), cloud(6, 2), cloud(11, 3)
+    base = mix(body, deep, (.42 * sstep(-.6, 1.6, c1 + .4 * c2))[:, None])
+    base = mix(base, lin(214, 134, 24), (.6 * np.exp(-(y / (.16 + .03 * c2)) ** 2) * (z > 0) * sstep(4.5, 6, s) * sstep(12, 10.5, s))[:, None])      # a lighter line down the back
+    base = mix(base, lin(214, 140, 36), (.55 * sstep(.45, -.25, z / zb) * (s < 12))[:, None])                                                        # and lighter flanks
+    base = mix(base, mix(head, deep, (.30 * sstep(0, 1.6, c1 + .5 * c2))[:, None]), sstep(4.2, 2.8, s)[:, None])
+    base = mix(base, carrot, sstep(10.4, 13.2, s + .25 * c2)[:, None])
+    wt = sstep(13.7, 15.1, s + .42 * c2 + .30 * c3); wt = np.maximum(wt, .7 * sstep(.6, 1.5, c3 + .5 * c2) * sstep(12.8, 13.6, s))                 # the orange breaks up into white
+    base = mix(base, lil, wt[:, None])
+    hd = sstep(3.9, 3.2, s); lipz = V[:, 2] - mouth_z(s)
+    up = sstep(-.62, -.22, z / zb + .10 * c3); up = up * (1 - hd) + hd * sstep(.02, .20, lipz + .03 * c2)
+    base = mix(whi, base, np.maximum(up, sstep(13.9, 14.4, s))[:, None])
+    li = sstep(.34, .05, dl) * sstep(.70, 1.15, np.abs(y) / a) * sstep(-.03, .22, trunk(V)); base = mix(base, mix(limb_, body, .35), li[:, None])
+    kn = .8 * sstep(.004, .035, hgt); base = mix(base, mix(lin(226, 166, 66), lin(222, 212, 206), wt[:, None]), kn[:, None])
+    base = base * (1 + .05 * c3)[:, None]
+    # tail marks: dots and short bars lying across, growing denser and joining towards the tip
+    T = cKDTree(V); ok = np.nonzero((s > 13.6) & (s < 20.0) & (z / zb > -.75) & (wt > .5))[0]; left = np.ones(len(V), bool); sd, rd = [], []
+    for i in rng.permutation(ok)[:60000]:
+        if left[i]:
+            r = rng.choice([.06, .10, .15, .19], p=[.25, .3, .3, .15]) * rng.uniform(.85, 1.15) * np.interp(s[i], [14, 17, 20], [1, .95, .6]); sd.append(i); rd.append(r); n = rng.choice([0, 1, 2], p=[.45, .35, .2]); o = np.array([rng.normal() * .35, rng.normal(), rng.normal()]); o /= np.linalg.norm(o)
+            for k in range(1, n + 1): sd.append(T.query(V[i] + o * r * 1.35 * k)[1]); rd.append(r * rng.uniform(.65, .95))
+            left[T.query_ball_point(V[i], r * 2.1 + .17)] = False
+    d, j = cKDTree(V[sd]).query(V, k=4); q = V[:, None] - V[np.array(sd)[j]]; q[..., 0] *= 1.35
+    sp = np.max(sstep(1.15, .88, (np.linalg.norm(q, axis=2) + .014 * c3[:, None]) / np.array(rd)[j]), 1) * sstep(-.85, -.6, z / zb) * (s > 13)
+    sp = np.maximum(sp, sstep(20.0, 20.1, s + .05 * c3))
+    # a few dark specks: lips, and faint smudges on the crown
+    A_ = np.nonzero((s > .3) & (s < 2.4) & (np.abs(lipz) < .20) & (np.abs(lipz) > .05) & (np.abs(y) > .55 * a * sstep(.5, .9, s)))[0]; fr = []
+    for i in rng.permutation(A_)[:3000]:
+        if all(np.linalg.norm(V[i] - V[k]) > .34 for k in fr): fr.append(i)
+    fr = np.array(fr)[rng.random(len(fr)) < .55]; dd, jj = cKDTree(V[fr]).query(V); sp = np.maximum(sp, .8 * sstep(1.2, .8, (dd + .008 * c3) / rng.uniform(.035, .075, len(fr))[jj]))
+    c = mix(base, lin(126, 84, 40), (.42 * sstep(.35, 1.5, c2 + .5 * c3) * sstep(3.0, 2.2, s) * sstep(0, .3, z))[:, None])
+    c = mix(c, ink, sp[:, None])
+    foot = mix(lin(196, 124, 72), lin(218, 188, 170), sstep(.55, .15, V[:, 2])[:, None] * sstep(.22, .55, dh)[:, None])
+    c = mix(foot, c, sstep(.45, 1.0, dh)[:, None])
+    return finish(V, c, ink, lin(196, 170, 150), lin(232, 186, 92))
 
 
 if __name__ == '__main__':
@@ -439,7 +491,7 @@ if __name__ == '__main__':
     V, F = build()
     V, F, n = biggest(V, F)
     N = normals(V, F)
-    h, k = tubercles(V, F, N); C = paint(V, N, h)
+    h, k = tubercles(V, F, N); C, C2 = paint(V, N, h), tangerine(V, N, h); np.savez(os.path.join(OUT, 'paint.npz'), V=V, N=N, h=h)
     from scipy.sparse import coo_matrix
     A = coo_matrix((np.ones(len(F) * 3), (F.ravel(), np.roll(F, 1, 1).ravel())), shape=(len(V),) * 2).tocsr(); A = A + A.T
     A = A.multiply(1 / np.asarray(A.sum(1))).tocsr()
@@ -451,5 +503,5 @@ if __name__ == '__main__':
     for _ in range(2):
         V = .6 * V + .4 * (A @ V)
     print(k, 'tubercles')
-    np.savez(os.path.join(OUT, 'sculpt.npz'), open_a=_pa, open_r=_pr, corners=[CF, CR], V=V, F=F, C=C.astype('f4'), eye_f=[e['f'] for e in EYES], eye_c=[e['c'] for e in EYES], eye_out=[e['out'] for e in EYES], eye_u=[e['u'] for e in EYES], eye_r=R_EYE)
+    np.savez(os.path.join(OUT, 'sculpt.npz'), open_a=_pa, open_r=_pr, corners=[CF, CR], V=V, F=F, C=C.astype('f4'), C2=C2.astype('f4'), eye_f=[e['f'] for e in EYES], eye_c=[e['c'] for e in EYES], eye_out=[e['out'] for e in EYES], eye_u=[e['u'] for e in EYES], eye_r=R_EYE)
     print(f'{len(V)} verts {len(F)} tris, {n} pieces, z min {V[:, 2].min():.2f}, {time.time() - t0:.0f} s')
