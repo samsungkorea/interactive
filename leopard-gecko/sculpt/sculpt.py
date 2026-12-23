@@ -95,9 +95,9 @@ def trunk(P):
     s, ax, y, z, i = axis_coords(P)
     sc = np.clip(s, S0, S1)
     a, zt, zb, nt, nb = sec(sc).T
-    a = a + np.where(sc < 3.5, JAW(np.minimum(sc, 3.5)) - a, 0) * sstep(.36, .06, z + _zs(sc) - mouth_z(sc))
+    a = a + np.where(sc < 3.5, JAW(np.minimum(sc, 3.5)) - a, 0) * np.clip((.80 - (z + _zs(sc) - mouth_z(sc))) / .80, 0, 1)            # the side of the face falls straight to the mouth, no ledge
     a = a - .5 * np.where(i == 0, np.clip(-ax, 0, .4), 0)                                                 # the tip closes without a corner
-    a = a * (1 - .085 * sstep(.03, -.07, z + _zs(sc) - mouth_z(sc)) * sstep(2.5, 1.7, s))       # the lower jaw sits inside the upper lip
+    a = a * (1 - .05 * sstep(.03, -.07, z + _zs(sc) - mouth_z(sc)) * sstep(2.5, 1.7, s))       # the lower jaw sits inside the upper lip
     a = a * (1 - .22 * sstep(-.05, .85, z / zt) * sstep(1.45, .95, s) * sstep(.1, .45, s))                 # muzzle: narrow flat top, wide lips
     w = sstep(-.25, .25, z / np.maximum(a, .05))
     b = zb + (zt - zb) * w; n = nb + (nt - nb) * w
@@ -110,7 +110,7 @@ def trunk(P):
     # mouth: from the snout tip back to below the hind edge of the eye, a shallow smile
     h = z + (_zs(sc) - mouth_z(sc))
     m = sstep(2.46, 2.25, s)
-    d = d + m * (.042 + .008 * sstep(.3, .8, s)) / .05 * (.05 * np.exp(-(h / .035) ** 2) - .022 * np.exp(-((h - .10) / .07) ** 2) - .015 * np.exp(-((h + .10) / .07) ** 2))
+    d = d + m * (.042 + .008 * sstep(.3, .8, s)) / .05 * (.05 * np.exp(-(h / .035) ** 2) - .006 * np.exp(-((h - .10) / .07) ** 2) - .006 * np.exp(-((h + .10) / .07) ** 2))
     # the angle of the jaw: the mouth line runs on as a fold, the cheek hangs over it, two short folds behind
     sd_ = sstep(.5, .8, np.abs(y) / a); g = z + _zs(sc) - np.interp(s, [2.2, 2.5, 2.9, 3.3], [2.56, 2.45, 2.27, 2.16])
     jw = sd_ * sstep(2.25, 2.5, s) * sstep(3.35, 3.0, s)
@@ -118,7 +118,7 @@ def trunk(P):
     d = d + .022 * sd_ * sstep(-.1, -.3, g) * (np.exp(-((s - 2.72 + .3 * g) / .04) ** 2) + np.exp(-((s - 3.02 + .3 * g) / .04) ** 2))
     # the crown dips between the eyes
     d = d + .085 * np.exp(-((s - 1.45) / .50) ** 2 - (y / .24) ** 2) * (z > 0)
-    d = d + .045 * np.exp(-((s - .92) / .24) ** 2 - ((z - .26) / .20) ** 2) * sstep(.25, .45, np.abs(y))     # hollow before the eye
+    d = d + .022 * np.exp(-((s - .92) / .24) ** 2 - ((z - .26) / .20) ** 2) * sstep(.25, .45, np.abs(y))     # hollow before the eye
     # soft skin folds: gular fold and neck, flank wrinkles low on the side
     lo = sstep(.25, -.35, z)
     d = d + .035 * lo * np.exp(-((s - 3.75 - .25 * z) / .07) ** 2) + .02 * lo * np.exp(-((s - 4.35 - .2 * z) / .07) ** 2)

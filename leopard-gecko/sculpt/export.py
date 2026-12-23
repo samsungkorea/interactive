@@ -32,15 +32,34 @@ l.new(geo.outputs['Position'], vo.inputs['Vector'])
 l.new(vo.outputs['Distance'], bump.inputs['Height']); l.new(bump.outputs[0], b.inputs['Normal'])
 em = n.new('ShaderNodeEmission'); l.new(vc.outputs[0], em.inputs[0]); me.materials.append(m)
 sel(lo); d = lo.modifiers.new('d', 'DECIMATE'); d.ratio = TRIS / len(D['F']); bpy.ops.object.modifier_apply(modifier='d')
-bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(75), island_margin=.005)
-# the ear pits lie under the skin beside them, so in one flat projection the two would share texels: islands of their own
+# texture layout. A flat projection may lay a limb over the flank behind it, or an ear pit under the skin beside it, and the two
+# would then share texels: trunk, limbs and pits are unwrapped apart, and whatever still overlaps is cut up again
 import sculpt as S
-bpy.ops.object.mode_set(mode='OBJECT'); fc = np.empty(len(lo.data.polygons) * 3, 'f4'); lo.data.polygons.foreach_get('center', fc); fc = fc.reshape(-1, 3)
-for sg in (1, -1):
-    pit = np.linalg.norm((fc - S.place(2.82, 0, sg * 1.47, .20)) / [.19, .27, .34], axis=1) < 1; pit &= S.trunk(fc.astype(float)) < -.02
-    lo.data.polygons.foreach_set('select', pit); print('pit faces', pit.sum())
-    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.smart_project(angle_limit=math.radians(40), island_margin=.005); bpy.ops.object.mode_set(mode='OBJECT')
-bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=.003); bpy.ops.object.mode_set(mode='OBJECT')
+nf = len(lo.data.polygons); fc = np.empty(nf * 3, 'f4'); lo.data.polygons.foreach_get('center', fc); fc = fc.reshape(-1, 3).astype(float)
+dt = S.trunk(fc); part = np.zeros(nf, int)
+near = np.stack([np.min([S.cone(fc, m['J'][k], m['J'][k + 1], 0, 0) for k in range(3)], 0) for m in S.LIMBS], 1); part[dt > .12] = near.argmin(1)[dt > .12] + 1
+for k, sg in enumerate((1, -1)): part[(np.linalg.norm((fc - S.place(2.82, 0, sg * 1.47, .20)) / [.19, .27, .34], axis=1) < 1) & (dt < -.02)] = 5 + k
+def unwrap(sel_, ang):
+    lo.data.polygons.foreach_set('select', sel_); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.smart_project(angle_limit=math.radians(ang), island_margin=.005); bpy.ops.object.mode_set(mode='OBJECT')
+def pack():
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=.003); bpy.ops.object.mode_set(mode='OBJECT')
+def overlaps(R=4096):
+    """faces drawn over texels that belong to another face: found by rasterising all of them, ids against ids"""
+    uv = np.empty(nf * 6, 'f4'); lo.data.uv_layers.active.data.foreach_get('uv', uv); T = uv.reshape(-1, 3, 2).astype(float) * R; own = np.full(R * R, -1); bad = np.zeros(nf, bool)
+    lo_ = np.floor(T.min(1)).astype(int); sz = np.ceil(T.max(1)).astype(int) - lo_ + 1; e1, e2 = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]; det = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]; det[det == 0] = 1e-12; hits = []
+    for x in range(sz[:, 0].max()):
+        for y in range(sz[:, 1].max()):
+            f = np.nonzero((x < sz[:, 0]) & (y < sz[:, 1]))[0]; p = lo_[f] + [x, y] + .5 - T[f, 0]
+            u = (p[:, 0] * e2[f, 1] - p[:, 1] * e2[f, 0]) / det[f]; v = (e1[f, 0] * p[:, 1] - e1[f, 1] * p[:, 0]) / det[f]; k = (u > .02) & (v > .02) & (u + v < .98); q = lo_[f[k]] + [x, y]; hits.append(np.c_[q[:, 1] * R + q[:, 0], f[k]])
+    H = np.concatenate(hits); H = H[np.argsort(H[:, 0], kind='stable')]; d = np.nonzero(H[1:, 0] == H[:-1, 0])[0]; bad[H[d, 1]] = True; bad[H[d + 1, 1]] = True; return bad
+bpy.ops.object.mode_set(mode='OBJECT')
+for k in range(7): unwrap(part == k, 75 if k < 5 else 40)
+pack(); bad = overlaps(); print('overlapping faces', bad.sum(), end=' ')
+for ang in (45, 30, 20):
+    if not bad.any(): break
+    for k in (1, 0): unwrap(bad & ((dt > .12) == k), ang)
+    pack(); bad = overlaps(); print('->', bad.sum(), end=' ')
+print()
 lm = bpy.data.materials.new('skin'); lm.use_nodes = True; lm.use_backface_culling = True; lo.data.materials.clear(); lo.data.materials.append(lm); ln, ll = lm.node_tree.nodes, lm.node_tree.links
 ims = {}
 for k in ('col', 'nrm'):
