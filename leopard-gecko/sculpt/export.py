@@ -3,7 +3,7 @@ import bpy, os, math
 import numpy as np
 OUT = os.environ.get('OUT', '/tmp/gecko'); D = np.load(OUT + '/sculpt.npz')
 TRIS, TEX = 120000, 3072
-bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
+bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.tool_settings.mesh_select_mode = (False, False, True)
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 4; sc.cycles.use_denoising = False
 
 
@@ -32,7 +32,15 @@ l.new(geo.outputs['Position'], vo.inputs['Vector'])
 l.new(vo.outputs['Distance'], bump.inputs['Height']); l.new(bump.outputs[0], b.inputs['Normal'])
 em = n.new('ShaderNodeEmission'); l.new(vc.outputs[0], em.inputs[0]); me.materials.append(m)
 sel(lo); d = lo.modifiers.new('d', 'DECIMATE'); d.ratio = TRIS / len(D['F']); bpy.ops.object.modifier_apply(modifier='d')
-bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(75), island_margin=.005); bpy.ops.object.mode_set(mode='OBJECT')
+bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(75), island_margin=.005)
+# the ear pits lie under the skin beside them, so in one flat projection the two would share texels: islands of their own
+import sculpt as S
+bpy.ops.object.mode_set(mode='OBJECT'); fc = np.empty(len(lo.data.polygons) * 3, 'f4'); lo.data.polygons.foreach_get('center', fc); fc = fc.reshape(-1, 3)
+for sg in (1, -1):
+    pit = np.linalg.norm((fc - S.place(2.82, 0, sg * 1.47, .20)) / [.19, .27, .34], axis=1) < 1; pit &= S.trunk(fc.astype(float)) < -.02
+    lo.data.polygons.foreach_set('select', pit); print('pit faces', pit.sum())
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.smart_project(angle_limit=math.radians(40), island_margin=.005); bpy.ops.object.mode_set(mode='OBJECT')
+bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=.003); bpy.ops.object.mode_set(mode='OBJECT')
 lm = bpy.data.materials.new('skin'); lm.use_nodes = True; lm.use_backface_culling = True; lo.data.materials.clear(); lo.data.materials.append(lm); ln, ll = lm.node_tree.nodes, lm.node_tree.links
 ims = {}
 for k in ('col', 'nrm'):

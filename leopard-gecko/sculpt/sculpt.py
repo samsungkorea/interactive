@@ -38,8 +38,8 @@ _ys, _zs = CubicSpline(AX[:, 0], AX[:, 1]), PchipInterpolator(AX[:, 0], AX[:, 2]
 SEC = np.array([
     # head: outline from the close-up on the rock, a long straight wedge with a thin flat jaw; widths from above
     (.36, .42, .42, .37, 2.1, 2.2), (.50, .50, .50, .425, 2.1, 2.2), (.70, .61, .61, .475, 2.2, 2.2), (1.0, .72, .77, .53, 2.5, 2.3),
-    (1.5, .80, .97, .56, 2.8, 2.6), (2.0, 1.06, 1.10, .66, 3.1, 2.9), (2.5, 1.33, 1.19, .74, 3.2, 3.0),
-    (3.0, 1.47, 1.21, .78, 3.1, 3.0), (3.5, 1.27, 1.14, 0.8, 2.7, 2.7), (4.1, 0.98, 1.04, 0.83, 2.3, 2.2),
+    (1.5, .86, .97, .56, 2.8, 2.6), (2.0, 1.10, 1.10, .66, 3.1, 2.9), (2.5, 1.34, 1.19, .74, 3.2, 3.0),
+    (3.0, 1.46, 1.21, .78, 3.1, 3.0), (3.5, 1.27, 1.14, 0.8, 2.7, 2.7), (4.1, 0.98, 1.04, 0.83, 2.3, 2.2),
     (4.7, 0.89, 0.99, 0.89, 2.1, 2.1), (5.4, 1.0, 1.09, 1.0, 2.2, 2.2), (6.5, 1.25, 1.32, 1.14, 2.2, 2.3),
     (7.6, 1.46, 1.41, 1.22, 2.2, 2.4), (8.6, 1.52, 1.40, 1.24, 2.2, 2.4), (9.6, 1.37, 1.28, 1.15, 2.2, 2.4), (10.4, 1.14, 1.10, .98, 2.2, 2.3),
     (11.1, .95, .90, .83, 2.2, 2.2), (12.0, .73, .70, .68, 2.1, 2.1), (12.6, .87, .80, .78, 2.1, 2.1),
@@ -87,10 +87,16 @@ def mouth_z(s):
     return np.interp(s, [0, .25, .52, .91, 1.31, 1.68, 1.92, 2.10, 2.27, 2.42, 3], [2.10, 2.11, 2.165, 2.235, 2.345, 2.47, 2.55, 2.57, 2.545, 2.495, 2.47])
 
 
+# seen from below the jaw is a blunt, evenly rounded U: its edge bows outwards all the way, never in beside the eyes
+JAW = PchipInterpolator([.36, .50, .70, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5], [.56, .64, .745, .885, 1.045, 1.20, 1.35, 1.46, 1.27])
+
+
 def trunk(P):
     s, ax, y, z, i = axis_coords(P)
     sc = np.clip(s, S0, S1)
     a, zt, zb, nt, nb = sec(sc).T
+    a = a + np.where(sc < 3.5, JAW(np.minimum(sc, 3.5)) - a, 0) * sstep(.36, .06, z + _zs(sc) - mouth_z(sc))
+    a = a - .5 * np.where(i == 0, np.clip(-ax, 0, .4), 0)                                                 # the tip closes without a corner
     a = a * (1 - .085 * sstep(.03, -.07, z + _zs(sc) - mouth_z(sc)) * sstep(2.5, 1.7, s))       # the lower jaw sits inside the upper lip
     a = a * (1 - .22 * sstep(-.05, .85, z / zt) * sstep(1.45, .95, s) * sstep(.1, .45, s))                 # muzzle: narrow flat top, wide lips
     w = sstep(-.25, .25, z / np.maximum(a, .05))
@@ -98,7 +104,7 @@ def trunk(P):
     k = ((np.abs(y) / a) ** n + (np.abs(z) / b) ** n) ** (1 / n)
     r = np.sqrt(y * y + z * z)
     cap = np.where(i == 0, np.maximum(-ax, 0) / (.31 - .035 * sstep(-.06, -.13, z)), np.where(i == len(_t) - 1, np.maximum(ax, 0) / .12, 0))
-    pw = 2 + .8 * sstep(.05, -.15, z); k = np.where(cap > 0, (k ** pw + cap ** pw) ** (1 / pw), k); r = np.sqrt(r * r + np.where(cap > 0, ax * ax, 0))
+    pw = 2 + .2 * sstep(.05, -.15, z); k = np.where(cap > 0, (k ** pw + cap ** pw) ** (1 / pw), k); r = np.sqrt(r * r + np.where(cap > 0, ax * ax, 0))
     d = np.where(k > 1e-3, r * (1 - 1 / np.maximum(k, 1e-3)), -b)
     d = np.maximum(d, -np.minimum(a, b))
     # mouth: from the snout tip back to below the hind edge of the eye, a shallow smile
@@ -108,7 +114,7 @@ def trunk(P):
     # the angle of the jaw: the mouth line runs on as a fold, the cheek hangs over it, two short folds behind
     sd_ = sstep(.5, .8, np.abs(y) / a); g = z + _zs(sc) - np.interp(s, [2.2, 2.5, 2.9, 3.3], [2.56, 2.45, 2.27, 2.16])
     jw = sd_ * sstep(2.25, 2.5, s) * sstep(3.35, 3.0, s)
-    d = d + jw * (.038 * np.exp(-(g / .045) ** 2) - .040 * np.exp(-((g + .17) / .12) ** 2) - .018 * np.exp(-((g - .13) / .09) ** 2))
+    d = d + jw * (.038 * np.exp(-(g / .045) ** 2) - .018 * np.exp(-((g + .17) / .12) ** 2) - .018 * np.exp(-((g - .13) / .09) ** 2))
     d = d + .022 * sd_ * sstep(-.1, -.3, g) * (np.exp(-((s - 2.72 + .3 * g) / .04) ** 2) + np.exp(-((s - 3.02 + .3 * g) / .04) ** 2))
     # the crown dips between the eyes
     d = d + .085 * np.exp(-((s - 1.45) / .50) ** 2 - (y / .24) ** 2) * (z > 0)
@@ -151,7 +157,7 @@ def cone(P, a, b, ra, rb):
 EYES = []
 for sd in (1, -1):
     o, f, l, u = frame(1.50)
-    c = place(1.50, 0, sd * .45, .53)
+    c = place(1.50, 0, sd * .48, .53)
     out = unit(.36 * f + sd * l + .14 * u)
     f = unit(f * [1, 1, 0]); u = np.array([0, 0, 1.0])
     fw = unit(f - out * (f @ out)); upv = np.cross(out, fw) * 1.0
@@ -291,7 +297,7 @@ def build(h=VOX):
         o, fr, lt, up = frame(2.8)
         Me = np.array([unit(fr + .35 * up), lt, unit(up - .35 * fr)])
         G.op(n - .3, n + .3, lambda P, c: smax(c, -ell(P, n + [.0, sd * .06, .01], np.eye(3), (.062, .14, .072)), .03))
-        G.op(ear - .6, ear + .6, lambda P, c: smax(c, -ell(P, ear, Me, (.14, .28, .30)), .05))
+        G.op(ear - .6, ear + .6, lambda P, c: smax(c, -ell(P, ear, Me, (.14, .21, .29)), .09))
     for m in LIMBS:
         pts = np.vstack(m['J'] + toe_paths(m))
         G.op(pts.min(0) - .9, pts.max(0) + .9, lambda P, c, m=m: smin(c, limb_d(P, m), .28))
