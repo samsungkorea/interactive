@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아크릴 케이지 3D 모델</title>
+<meta name="claude:search" content="투명 아크릴 파충류 케이지(사육장) 3D 모델 뷰어. 드래그로 돌려 보고 뚜껑을 열고 닫을 수 있다.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f3,#141617);--ink:light-dark(#17191a,#eceff1);--mute:light-dark(#5f676d,#9aa3a9);--btn:light-dark(#fff,#24282a);--line:light-dark(#d5dade,#33393c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#v{position:fixed;inset:0;touch-action:none}
+canvas{display:block;outline:none}
+#ui{position:fixed;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;color:var(--mute);font-size:13px}
+.btns{display:flex;gap:8px}
+button{pointer-events:auto;font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 14px;cursor:pointer;transition:transform .12s cubic-bezier(.2,.8,.2,1);-webkit-tap-highlight-color:transparent;user-select:none}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:active{transform:scale(.96)}
+button:focus{outline:none}
+button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+@media(max-width:640px){#ui{justify-content:center}#ui>span{display:none}}
+</style>
+</head>
+<body>
+<div id="load">모델 불러오는 중…</div>
+<div id="v"></div>
+<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="open" type="button" aria-pressed="false">뚜껑 열기</button><button id="front" type="button">앞</button><button id="side" type="button">옆</button><button id="top" type="button">위</button><button id="home" type="button">전체</button></div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
+<script>
+{
+const box=document.getElementById('v'),load=document.getElementById('load'),V3=THREE.Vector3;
+const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
+r.setPixelRatio(Math.min(devicePixelRatio,2));r.outputEncoding=THREE.sRGBEncoding;
+r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFShadowMap;box.appendChild(r.domElement);
+const scene=new THREE.Scene();
+scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironment(),.04).texture;
+const key=new THREE.DirectionalLight(0xffffff,.35);key.position.set(-.35,.9,.45);key.castShadow=true;key.shadow.mapSize.set(2048,2048);
+Object.assign(key.shadow.camera,{left:-.36,right:.36,top:.42,bottom:-.36,near:.3,far:1.8});key.shadow.bias=-.0005;key.shadow.radius=6;scene.add(key);
+const cam=new THREE.PerspectiveCamera(30,1,.02,12),ctl=new THREE.OrbitControls(cam,r.domElement);
+ctl.enableDamping=true;ctl.dampingFactor=.08;ctl.enablePan=false;
+const mid=new V3(0,.095,0);let near=1.05;
+const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();near=1.05/Math.min(1,cam.aspect/1.1);ctl.minDistance=.3;ctl.maxDistance=near*2.5};
+new ResizeObserver(fit).observe(box);fit();
+// views are reached by a short interruptible turn round the shell
+const VIEW={home:[58,24],front:[90,8],side:[4,12],top:[90,86]};let glide=null;
+const calmly=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const put=(a,e,d)=>{a*=Math.PI/180;e*=Math.PI/180;cam.position.set(mid.x+d*Math.cos(e)*Math.cos(a),mid.y+d*Math.sin(e),mid.z+d*Math.cos(e)*Math.sin(a))};
+const go=n=>{const [a,e]=VIEW[n];if(calmly()){put(a,e,near);return}
+  const p=cam.position.clone().sub(mid),d=p.length(),e0=Math.asin(p.y/d)*180/Math.PI,a0=Math.atan2(p.z,p.x)*180/Math.PI;glide={t:0,from:[a0,e0,d],by:[((a-a0+540)%360)-180,e-e0,near-d]}};
+ctl.addEventListener('start',()=>{glide=null});
+for(const n in VIEW)document.getElementById(n).addEventListener('click',()=>go(n));
+ctl.target.copy(mid);put(...VIEW.home,near);
+// the lid swings on its hinge pins; it can be turned back half-way
+const lidBtn=document.getElementById('open');let lid=null,up=false,ang=0,vel=0;
+lidBtn.addEventListener('click',()=>{up=!up;lidBtn.setAttribute('aria-pressed',up);lidBtn.textContent=up?'뚜껑 닫기':'뚜껑 열기'});
+// clear sheet: what lies behind stays visible and only the reflections are bright, more so at a glancing angle
+const clear=m=>{m.transparent=true;m.depthWrite=false;m.side=THREE.FrontSide;m.blending=THREE.CustomBlending;m.blendSrc=THREE.OneFactor;m.blendDst=THREE.OneMinusSrcAlphaFactor;
+  m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <output_fragment>',`totalSpecular/=1.+2.6*max(totalSpecular.r,max(totalSpecular.g,totalSpecular.b));      // a lamp mirrored in the sheet must not hide what is inside
+float g=clamp(.8*max(totalSpecular.r,max(totalSpecular.g,totalSpecular.b)),0.,1.);
+float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);float a=mix(diffuseColor.a,.55,rim);
+gl_FragColor=vec4(diffuse*mix(1.,.55,rim)*a+totalSpecular*(1.-a)*.8,a+(1.-a)*g);`).replace('#include <encodings_fragment>','gl_FragColor.rgb=linearToOutputTexel(vec4(gl_FragColor.rgb/max(gl_FragColor.a,.0001),1.)).rgb*gl_FragColor.a;')};m.needsUpdate=true};
+const prog=e=>{load.textContent=e.total?`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`:`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`};
+// on the site the file sits next to this folder; as a claude.ai artifact it sits beside it
+const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
+first(new THREE.GLTFLoader(),['../acrylic_cage.glb','acrylic_cage.glb'],prog).then(g=>{
+  const seen=new Set();
+  g.scene.traverse(o=>{if(o.name==='lid')lid=o;if(!o.isMesh)return;const m=o.material;o.castShadow=m.name==='acrylic_edge';o.renderOrder=m.name==='steel'?0:1;if(seen.has(m))return;seen.add(m);m.envMapIntensity=m.name==='steel'?.9:.6;if(m.name!=='steel')clear(m)});
+  scene.add(g.scene);
+  const cast=new THREE.Mesh(new THREE.PlaneGeometry(3,3).rotateX(-Math.PI/2),new THREE.ShadowMaterial({opacity:.08,depthWrite:false}));cast.receiveShadow=true;cast.position.y=-.0004;scene.add(cast);
+  // the faint shade under the sheet it stands on
+  const soft=new THREE.Mesh(new THREE.PlaneGeometry(.56,.46).rotateX(-Math.PI/2),new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:'varying vec2 p;void main(){p=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 p;void main(){vec2 q=abs(p)-vec2(.195,.145);float d=length(max(q,0.));gl_FragColor=vec4(0.,0.,0.,.09*pow(1.-smoothstep(0.,.075,d),2.));}'}));soft.position.y=-.0006;scene.add(soft);
+  load.remove();
+}).catch(e=>{console.error(e);load.textContent='모델을 불러오지 못했습니다'});
+let last=performance.now();
+const tick=now=>{
+  requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(glide){glide.t=Math.min(1,glide.t+dt/.8);const k=1-Math.pow(1-glide.t,3);put(...glide.from.map((v,i)=>v+glide.by[i]*k));if(glide.t>=1)glide=null}
+  ctl.update();
+  if(lid){const to=up?1.83:0;if(calmly()){ang=to;vel=0}else{vel+=((to-ang)*46-vel*12.5)*dt;ang+=vel*dt;if(ang<0){ang=0;vel=0}}lid.rotation.x=-ang;
+    // the view makes room for the raised lid
+    const k=ang/1.83,y=.095+.062*k-mid.y;mid.y+=y;cam.position.y+=y;ctl.target.y=mid.y;cam.fov=30+11*k;cam.updateProjectionMatrix()}
+  r.render(scene,cam);
+};
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
