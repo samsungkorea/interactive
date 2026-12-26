@@ -58,7 +58,7 @@ for k in range(-6, 7):
 cut(wall, slots); finish(wall, .5, 3)
 for p in wall.data.polygons:
     c = p.center; e = depth(c.x, c.y); p.material_index = 0 if abs(p.normal.z) < .01 and min(abs(e), abs(e + T)) < .12 else 1
-# --- lid: knob, clear hinges on a steel pin, small magnets let into the front edge
+# --- lid: knob, clear hinges on a steel pin
 lid = slab('lid', H - T, H); on_lid = []
 prof = [(0, 0), (6, 0), (5.6, 3.5), (8.5, 6.5), (10, 9.2), (9.6, 11.6), (7.6, 13), (0, 13.6)]; bm = bmesh.new(); vs = [bm.verts.new((r, 0, z)) for r, z in prof]; es = [bm.edges.new(e) for e in zip(vs, vs[1:])]
 bmesh.ops.spin(bm, geom=vs + es, cent=(0, 0, 0), axis=(0, 0, 1), angle=2 * math.pi, steps=48); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.01); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bmesh.ops.translate(bm, verts=bm.verts, vec=(0, -d + 26, H))
@@ -71,8 +71,6 @@ for i, x in enumerate((-110, 110)):
         with bpy.context.temp_override(active_object=o, selected_editable_objects=[o, a]): bpy.ops.object.join()
         if top: on_lid.append(o)
     finish(obj(f'pin_{i}', rods([(x, AX.y, AX.z)], .8, 33.5, 'x', 16), [STEEL]), .15)
-for i, x in enumerate((-150, 150)):
-    finish(obj(f'magnet_wall_{i}', rods([(x, -d + T / 2, H - T - 1.7)], 1.7, 3, 'z', 24), [STEEL]), .15); on_lid.append(finish(obj(f'magnet_lid_{i}', rods([(x, -d + T / 2, H - T + 1.7)], 1.7, 3, 'z', 24), [STEEL]), .15))
 # the lid turns about the hinge pins
 lid.data.transform(Matrix.Translation(-AX)); lid.location = AX
 for o in on_lid: o.data.transform(Matrix.Translation(-AX)); o.parent = lid
