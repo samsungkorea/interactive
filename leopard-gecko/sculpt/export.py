@@ -74,10 +74,10 @@ MORPH = os.environ.get('MORPH', OUT); im = bpy.data.images.new('tangerine', TEX,
 im.filepath_raw = MORPH + '/tangerine.jpg'; im.file_format = 'JPEG'; im.save(quality=88); ln.remove(t); bpy.data.images.remove(im)
 pb = ln['Principled BSDF']; pb.inputs['Roughness'].default_value = .55; pb.inputs['Specular IOR Level'].default_value = .3
 nm = ln.new('ShaderNodeNormalMap'); ll.new(ims['col'].outputs[0], pb.inputs['Base Color']); ll.new(ims['nrm'].outputs[0], nm.inputs['Color']); ll.new(nm.outputs[0], pb.inputs['Normal'])
-# eyes: dark iris netted with fine silver threads, scalloped slit pupil; the texture is laid flat across the eye
+# eyes: dark iris netted with fine silver threads round a half-open pupil; the texture is laid flat across the eye
 from scipy.ndimage import gaussian_filter, map_coordinates
 N = 1024; yy, xx = np.mgrid[0:N, 0:N] / (N - 1) * 2 - 1; r = np.hypot(xx, yy); rng = np.random.default_rng(3)
-hw = (.070 + .020 * np.abs(np.cos(yy * 13)) ** .7) * np.sqrt(np.clip(1 - (yy / .72) ** 2, 0, 1))                # slit with scalloped edges
+hw = .37 * np.sqrt(np.clip(1 - (yy / .78) ** 2, 0, 1)) * (1 + .02 * np.cos(yy * 13))          # half open, as at dusk: a tall oval midway between the slit of day and the full black of night
 dp = np.abs(xx) - hw                                                                                         # distance from the pupil
 def noise(sy, sx):
     n = gaussian_filter(rng.standard_normal((N, N)), (sy, sx), mode='wrap'); return n / n.std()
@@ -124,12 +124,12 @@ def lid(i, upper, t):
     B = np.array([D['eye_f'][i], D['eye_u'][i], D['eye_out'][i]]); c = D['eye_c'][i]; w = np.sin(np.pi * np.linspace(0, 1, NU))
     U, L = edge(True, 0), edge(False, 0); M = .20 * U + .80 * L                                # where they meet, low on the eye
     lip = (U if upper else L) * (1 - t) + M * t
-    root = edge(upper, 0) ; root = root * (1 + ((.105 if upper else .075) * w ** .5 + .02) / np.linalg.norm(root, axis=1))[:, None]
+    root = edge(upper, 0) ; root = root * (1 + ((.085 if upper else .075) * w ** .5 + .02) / np.linalg.norm(root, axis=1))[:, None]
     R = []
     for x, y in root:                                                                          # rooted just under the skin
         o = Vector(c + B.T @ [x, y, 1.0]); h = bv.ray_cast(o, Vector(-B[2]))[0]; R.append(B @ (np.array(h) - c))
     R = np.array(R); r0 = np.linalg.norm(R, axis=1) - .014; R /= np.linalg.norm(R, axis=1)[:, None]
-    uu = np.linspace(0, 1, NU); stand = (.060 + .055 * np.exp(-((uu - .68) / .24) ** 2)) * w ** .4 if upper else .030 * w ** .4    # the open upper lid juts like a visor
+    uu = np.linspace(0, 1, NU); stand = (.034 + .030 * np.exp(-((uu - .62) / .28) ** 2)) * w ** .4 if upper else .030 * w ** .4    # the open upper lid juts like a visor
     rl = re_ + .012 + stand * (1 - t) + (.022 if upper else .012) * t * w ** .4
     z = np.sqrt(np.maximum(rl ** 2 - (lip ** 2).sum(1), .02 ** 2)); T = np.c_[lip, z]; T /= np.linalg.norm(T, axis=1)[:, None]
     hl = (.020 if upper else .017) * (.25 + .75 * w ** .5)

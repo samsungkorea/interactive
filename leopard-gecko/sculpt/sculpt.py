@@ -165,8 +165,8 @@ for sd in (1, -1):
     EYES.append(dict(c=c, out=out, f=fw, u=upv, side=sd))
 R_EYE = .46
 # the opening, traced: low point in front, the upper edge climbing backwards to a square corner, a steep hind edge
-OPEN = np.array([(.385, -.10), (.365, .05), (.29, .155), (.08, .235), (-.15, .26), (-.375, .255), (-.385, .06), (-.28, -.10), (-.13, -.20),
-                 (.03, -.245), (.24, -.205)]) * .95
+OPEN = np.array([(.385, -.10), (.385, .11), (.315, .235), (.12, .305), (-.14, .305), (-.375, .25), (-.385, .06), (-.28, -.10), (-.13, -.21),
+                 (.03, -.258), (.24, -.212)]) * .95
 _th = np.arctan2(OPEN[:, 1], OPEN[:, 0]); _o = np.argsort(_th); _th = _th[_o]
 _x = np.r_[OPEN[_o], OPEN[_o][:1]]
 _pp = np.concatenate([a + (b - a) * np.linspace(0, 1, 40, endpoint=False)[:, None] for a, b in zip(_x, _x[1:])])

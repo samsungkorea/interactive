@@ -49,6 +49,8 @@ scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironmen
 const key=new THREE.DirectionalLight(0xfff6ea,.95);key.position.set(.45,1,-.55);scene.add(key);
 scene.add(new THREE.HemisphereLight(0xffffff,0x9a8f86,.22));
 const cam=new THREE.PerspectiveCamera(30,1,.001,50);
+// a small light beside the viewer: too weak for the skin, but it keeps a glint in the dark eyes from every side
+const glint=new THREE.DirectionalLight(0xffffff,.16);glint.position.set(.35,.6,1);glint.target.position.set(0,0,-1);cam.add(glint,glint.target);scene.add(cam);
 const ctl=new THREE.OrbitControls(cam,r.domElement);
 ctl.enableDamping=true;ctl.dampingFactor=.08;
 const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()};
@@ -130,7 +132,7 @@ const lidMap=()=>{const c=document.createElement('canvas');c.width=4;c.height=64
   for(const [t,q] of [[0,'#cf8322'],[.22,'#cf8322'],[.62,'#e8ba5c'],[1,'#e8ba5c']])g.addColorStop(t,q);x.fillStyle=g;x.fillRect(0,0,4,64);return new THREE.CanvasTexture(c)};
 const got=(g,tex)=>{
   const m=g.scene;scene.add(m);
-  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&o.material.name==='lid'&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone(),t:o.material.map});if(o.isMesh)o.frustumCulled=false;if(o.isBone){const k=Object.keys(LIMIT).find(k=>o.name.includes(k));bones.push({o,rest:o.quaternion.clone(),base:o.quaternion.clone(),pose:o.quaternion.clone(),max:(LIMIT[k]||0)*Math.PI/180})}if(o.isSkinnedMesh&&o.material.name==='skin')mesh=o;if(o.morphTargetInfluences)lids.push(o);if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.4:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
+  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&o.material.name==='lid'&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone(),t:o.material.map});if(o.isMesh)o.frustumCulled=false;if(o.isBone){const k=Object.keys(LIMIT).find(k=>o.name.includes(k));bones.push({o,rest:o.quaternion.clone(),base:o.quaternion.clone(),pose:o.quaternion.clone(),max:(LIMIT[k]||0)*Math.PI/180})}if(o.isSkinnedMesh&&o.material.name==='skin')mesh=o;if(o.morphTargetInfluences)lids.push(o);if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.75:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
   mixer=new THREE.AnimationMixer(m);
   for(const n of['idle','walk']){acts[n]=mixer.clipAction(g.animations.find(a=>a.name===n));acts[n].play().setEffectiveWeight(n==='idle'?1:0)}
   if(tex){twoMaps(skin,tex);twoMaps(pale[0].m,lidMap())}else{document.getElementById('morph').remove()}
