@@ -74,11 +74,9 @@ MORPH = os.environ.get('MORPH', OUT); im = bpy.data.images.new('tangerine', TEX,
 im.filepath_raw = MORPH + '/tangerine.jpg'; im.file_format = 'JPEG'; im.save(quality=88); ln.remove(t); bpy.data.images.remove(im)
 pb = ln['Principled BSDF']; pb.inputs['Roughness'].default_value = .55; pb.inputs['Specular IOR Level'].default_value = .3
 nm = ln.new('ShaderNodeNormalMap'); ll.new(ims['col'].outputs[0], pb.inputs['Base Color']); ll.new(ims['nrm'].outputs[0], nm.inputs['Color']); ll.new(nm.outputs[0], pb.inputs['Normal'])
-# eyes: dark iris netted with fine silver threads, a half-open pupil; the texture is laid flat across the eye
+# eyes: dark iris netted with fine silver threads; the texture is laid flat across the eye
 from scipy.ndimage import gaussian_filter, map_coordinates
 N = 1024; yy, xx = np.mgrid[0:N, 0:N] / (N - 1) * 2 - 1; r = np.hypot(xx, yy); rng = np.random.default_rng(3)
-hw = .37 * np.sqrt(np.clip(1 - (yy / .75) ** 2, 0, 1)) * (1 + .02 * np.cos(yy * 13))          # half open: a tall oval midway between slit and full
-dp = np.abs(xx) - hw                                                                                         # distance from the pupil
 def noise(sy, sx):
     n = gaussian_filter(rng.standard_normal((N, N)), (sy, sx), mode='wrap'); return n / n.std()
 def ridge(sy, sx, wob, w):                                     # thin branching threads, running out sideways from the slit
@@ -86,11 +84,16 @@ def ridge(sy, sx, wob, w):                                     # thin branching 
     return np.clip(1 - np.abs(map_coordinates(n, np.broadcast_arrays(*W), order=1, mode='wrap')) / w, 0, 1)
 sil = .95 * ridge(9, 15, 12, .34) + .45 * ridge(5, 8, 7, .30)
 sil = sil * np.clip(.85 + .18 * noise(34, 34), .4, 1.3) * np.clip((.93 - r) / .45, 0, 1) ** .8
-sil = np.maximum(sil, .55 * np.exp(-((dp - .018) / .010) ** 2) * (np.abs(yy) < .72) * np.clip(.55 + .45 * noise(14, 14), .1, 1))      # bright rim of the pupil
-c = np.array([.020, .018, .017]) + np.array([.44, .415, .35]) * np.clip(sil, 0, 1)[..., None] ** 1.25
-c = c * np.clip((.90 - r) / .12, .05, 1)[..., None]
-p = np.clip(-dp / .010 + .5, 0, 1)[..., None]; c = c * (1 - p) + .0025 * p
-ei = bpy.data.images.new('eye', N, N); ei.pixels.foreach_set(np.dstack([np.clip(c, 0, 1) ** (1 / 2.2), np.ones((N, N))]).astype('f4').ravel())
+rn = np.clip(.55 + .45 * noise(14, 14), .1, 1)
+def eye(name, hw):                                             # the same iris round a pupil of half-width hw
+    dp = np.abs(xx) - hw; s_ = np.maximum(sil, .55 * np.exp(-((dp - .018) / .010) ** 2) * (np.abs(yy) < .72) * rn)                      # bright rim of the pupil
+    c = np.array([.020, .018, .017]) + np.array([.44, .415, .35]) * np.clip(s_, 0, 1)[..., None] ** 1.25
+    c = c * np.clip((.90 - r) / .12, .05, 1)[..., None]
+    p = np.clip(-dp / .010 + .5, 0, 1)[..., None]; c = c * (1 - p) + .0025 * p
+    im = bpy.data.images.new(name, N, N); im.pixels.foreach_set(np.dstack([np.clip(c, 0, 1) ** (1 / 2.2), np.ones((N, N))]).astype('f4').ravel()); return im
+ei = eye('eye', .37 * np.sqrt(np.clip(1 - (yy / .75) ** 2, 0, 1)) * (1 + .02 * np.cos(yy * 13)))                 # half open, for the night: in the model
+im = eye('eye_day', (.070 + .020 * np.abs(np.cos(yy * 13)) ** .7) * np.sqrt(np.clip(1 - (yy / .72) ** 2, 0, 1)))   # scalloped slit, for the day: beside it
+im.filepath_raw = MORPH + '/eye_day.jpg'; im.file_format = 'JPEG'; im.save(quality=90); bpy.data.images.remove(im)
 e = bpy.data.materials.new('eye'); e.use_nodes = True; t = e.node_tree.nodes.new('ShaderNodeTexImage'); t.image = ei
 q = e.node_tree.nodes['Principled BSDF']; e.node_tree.links.new(t.outputs[0], q.inputs['Base Color']); q.inputs['Roughness'].default_value = .07
 objs = [lo]; re_ = float(D['eye_r'])
