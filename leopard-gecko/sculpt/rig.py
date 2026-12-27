@@ -139,7 +139,7 @@ if __name__ == '__main__':
     bake('idle', idle, 180); bake('walk', walk, 30)
     for o in obs:
         k = o.data.shape_keys
-        if k and k.animation_data.action: a = k.animation_data.action; k.animation_data.action = None; tr = k.animation_data.nla_tracks.new(); tr.name = 'blink'; tr.strips.new('blink', 1, a)
+        if k and k.animation_data and k.animation_data.action: a = k.animation_data.action; k.animation_data.action = None; tr = k.animation_data.nla_tracks.new(); tr.name = 'blink'; tr.strips.new('blink', 1, a)
     for pb in arm.pose.bones: pb.matrix_basis = Matrix()
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.export_scene.gltf(filepath=GLB, export_format='GLB', use_selection=True, export_image_format='JPEG', export_jpeg_quality=88, export_animations=True, export_animation_mode='NLA_TRACKS', export_force_sampling=True,

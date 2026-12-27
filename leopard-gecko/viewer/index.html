@@ -76,6 +76,7 @@ const gape=dt=>{const to=jaw.on?1:0;
   if(Math.abs(to-jaw.k)+Math.abs(jaw.v)<1e-4){jaw.k=to;jaw.v=0}
   if(!jaw.b)return;const k=Math.max(0,jaw.k);
   jaw.b.o.quaternion.copy(jaw.b.rest).multiply(qA.setFromAxisAngle(jaw.a,-jaw.GAPE*k));
+  if(jaw.folds)jaw.folds.morphTargetInfluences[jaw.folds.morphTargetDictionary.folds]=fold.value=k;
   for(const g of jaw.sag){g.o.position.copy(g.at);if(k)g.o.position.add(vA.copy(g.d).multiplyScalar(k).applyQuaternion(qB.copy(jaw.b.o.quaternion).invert().multiply(jaw.b.rest).slerp(qI,g.o.parent===jaw.b.o?0:1)))}      // the skin of the throat hangs from chin to neck
   lift=posing?0:calmly()?k:lift+(k-lift)*Math.min(1,dt*14);
   if(lift>1e-4)for(const u of jaw.up)u.b.o.quaternion.multiply(qA.setFromAxisAngle(u.a,u.r*lift))};
@@ -132,7 +133,7 @@ const clay=document.getElementById('clay');let skin=null,map=null,plain=false;
 clay.addEventListener('click',()=>{if(!skin)return;plain=!plain;clay.setAttribute('aria-pressed',plain);
   skin.map=plain?null:map;skin.color.set(plain?0x8f867b:0xffffff);skin.needsUpdate=true;for(const p of pale){p.m.color.copy(plain?skin.color:p.c);p.m.map=plain?null:p.t;p.m.needsUpdate=true}});
 // two colour morphs on one mesh: the skin shader fades between its own map and the tangerine one
-const fade={k:{value:1}},open={value:1};let morph=0,night=1;
+const fade={k:{value:1}},fold={value:0},open={value:1};let morph=0,night=1;
 const seg=(id,i,pick)=>{const box=document.getElementById(id),btn=[...box.querySelectorAll('button')],pill=box.querySelector('i');
   const move=()=>{pill.style.width=btn[i].offsetWidth+'px';pill.style.transform=`translateX(${btn[i].offsetLeft}px)`};
   btn.forEach((b,j)=>b.addEventListener('click',()=>{i=j;btn.forEach((q,n)=>q.setAttribute('aria-pressed',n===j));move();pick(j)}));new ResizeObserver(move).observe(box)};
@@ -146,13 +147,17 @@ vec3 iris=mix(vec3(.0025),texture2D(day,vUv).rgb,smoothstep(-.006,.006,abs(e.x)-
 diffuseColor.rgb*=mix(iris,texture2D(map,vUv).rgb,smoothstep(.8,1.,open));
 #endif`)};mat.needsUpdate=true};
 const twoMaps=(mat,tex)=>{tex.flipY=false;tex.encoding=THREE.sRGBEncoding;tex.anisotropy=r.capabilities.getMaxAnisotropy();
+  // the skin's second uv set says where the folds of the open mouth are creased: shade gathers there
+  if(mat.name==='skin')mat.customProgramCacheKey=()=>'skin';
   mat.onBeforeCompile=s=>{s.uniforms.map2={value:tex};s.uniforms.fade=fade.k;
+    if(mat.name==='skin'){s.uniforms.fold=fold;s.vertexShader='attribute vec2 uv2;varying float vCrease;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvCrease=uv2.x;');
+      s.fragmentShader='uniform float fold;varying float vCrease;\n'+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=1.-fold*vCrease*vec3(.42,.52,.56);')}
     s.fragmentShader='uniform sampler2D map2;uniform float fade;\n'+s.fragmentShader.replace('#include <map_fragment>','#ifdef USE_MAP\ndiffuseColor*=mix(texture2D(map,vUv),texture2D(map2,vUv),fade);\n#endif')};mat.needsUpdate=true};
 const lidMap=()=>{const c=document.createElement('canvas');c.width=4;c.height=64;const x=c.getContext('2d'),g=x.createLinearGradient(0,64,0,0);
   for(const [t,q] of [[0,'#cf8322'],[.22,'#cf8322'],[.62,'#e8ba5c'],[1,'#e8ba5c']])g.addColorStop(t,q);x.fillStyle=g;x.fillRect(0,0,4,64);return new THREE.CanvasTexture(c)};
 const got=(g,tex,day)=>{
   const m=g.scene;scene.add(m);
-  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&/^(lid|mouth)$/.test(o.material.name)&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone(),t:o.material.map});if(o.isMesh)o.frustumCulled=false;if(o.isBone){const k=Object.keys(LIMIT).find(k=>o.name.includes(k));bones.push({o,rest:o.quaternion.clone(),base:o.quaternion.clone(),pose:o.quaternion.clone(),max:(LIMIT[k]||0)*Math.PI/180})}if(o.isSkinnedMesh&&o.material.name==='skin')mesh=o;if(o.morphTargetInfluences)lids.push(o);if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.4:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
+  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&/^(lid|mouth)$/.test(o.material.name)&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone(),t:o.material.map});if(o.isMesh)o.frustumCulled=false;if(o.isBone){const k=Object.keys(LIMIT).find(k=>o.name.includes(k));bones.push({o,rest:o.quaternion.clone(),base:o.quaternion.clone(),pose:o.quaternion.clone(),max:(LIMIT[k]||0)*Math.PI/180})}if(o.isSkinnedMesh&&o.material.name==='skin')mesh=o;if(o.morphTargetDictionary){if('closed'in o.morphTargetDictionary)lids.push(o);else if('folds'in o.morphTargetDictionary)jaw.folds=o};if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.4:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
   // both turn about the gecko's left-right axis, whichever way their own axes lie
   m.updateMatrixWorld(true);const across=b=>new THREE.Vector3(0,0,1).applyQuaternion(b.o.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
   jaw.b=bones.find(b=>b.o.name==='jaw');if(jaw.b){jaw.a=across(jaw.b);jaw.up=[['neck',21],['head',-7]].map(([n,d])=>{const b=bones.find(b=>b.o.name===n);return{b,a:across(b),r:d*Math.PI/180}});jaw.sag=['throat','gular'].map(n=>{const o=bones.find(b=>b.o.name===n).o;return{o,at:o.position.clone(),d:new THREE.Vector3(0,-.0074,0).applyQuaternion(o.parent.getWorldQuaternion(new THREE.Quaternion()).invert())}})}else jawBtn.remove();
@@ -176,7 +181,7 @@ fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader(),tl=new THREE.TextureLoader();
 // on the site the files sit next to this folder; as a claude.ai artifact they are uploaded assets
 const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
-Promise.all([first(gl,['../leopard_gecko.glb','/_blob/721644989b3a10a033bb511eb7c9833d'],prog),first(tl,['../textures/tangerine.jpg','/_blob/b9b3f736f5b2b298c288463be617adb3']).catch(()=>null),first(tl,['../textures/eye_day.jpg','/_blob/c81d041a46676329bc60b12647d78961']).catch(()=>null)]).then(([g,t,d])=>got(g,t,d)).catch(e=>{console.error(e);fail()});
+Promise.all([first(gl,['../leopard_gecko.glb','/_blob/40ba6d22cbbfdc416ccf010a102ef025'],prog),first(tl,['../textures/tangerine.jpg','/_blob/b9b3f736f5b2b298c288463be617adb3']).catch(()=>null),first(tl,['../textures/eye_day.jpg','/_blob/c81d041a46676329bc60b12647d78961']).catch(()=>null)]).then(([g,t,d])=>got(g,t,d)).catch(e=>{console.error(e);fail()});
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{
