@@ -63,7 +63,7 @@ ed = np.empty(len(lo.data.edges) * 2, 'i4'); lo.data.edges.foreach_get('vertices
 from scipy.sparse import coo_matrix
 A = coo_matrix((np.ones(len(ed) * 2), (np.r_[ed[:, 0], ed[:, 1]], np.r_[ed[:, 1], ed[:, 0]])), shape=(nv, nv)).tocsr(); A = A.multiply(1 / np.maximum(np.asarray(A.sum(1)), 1)).tocsr()
 for _ in range(10): W = .5 * W + .5 * (A @ W)
-q = np.empty(nv, 'f4'); lo.data.attributes['with_jaw'].data.foreach_get('value', q); W[:, ix['jaw']] = W[:, ix['head']] * q; W[:, ix['head']] *= 1 - q; g_ = np.empty(nv, 'f4'); lo.data.attributes['with_throat'].data.foreach_get('value', q); lo.data.attributes['with_gular'].data.foreach_get('value', g_); W *= (1 - q - g_)[:, None]; W[:, ix['throat']], W[:, ix['gular']] = q, g_      # mouth.py says what hangs on the jaw
+q = np.empty(nv, 'f4'); lo.data.attributes['with_jaw'].data.foreach_get('value', q); W[:, ix['jaw']] = W[:, ix['head']] * q; W[:, ix['head']] *= 1 - q; g_ = np.empty(nv, 'f4'); lo.data.attributes['with_throat'].data.foreach_get('value', q); lo.data.attributes['with_gular'].data.foreach_get('value', g_); on = 1 - ss(.0, .25, W[:, [i for i, n in enumerate(names) if n[:4] in ('arm_', 'leg_')]].sum(1)); q *= on; g_ *= on; W *= (1 - q - g_)[:, None]; W[:, ix['throat']], W[:, ix['gular']] = q, g_      # mouth.py says what hangs on the jaw
 W[W < np.sort(W, 1)[:, [-4]]] = 0; W /= W.sum(1, keepdims=True)
 for o in obs:
     gs = {n: o.vertex_groups.new(name=n) for n in (names if o is lo else ['head'])}

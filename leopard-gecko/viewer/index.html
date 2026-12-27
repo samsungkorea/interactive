@@ -181,7 +181,7 @@ fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader(),tl=new THREE.TextureLoader();
 // on the site the files sit next to this folder; as a claude.ai artifact they are uploaded assets
 const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
-Promise.all([first(gl,['../leopard_gecko.glb','/_blob/0e8b055ebcd90f78d07291c437a63b2b'],prog),first(tl,['../textures/tangerine.jpg','/_blob/b9b3f736f5b2b298c288463be617adb3']).catch(()=>null),first(tl,['../textures/eye_day.jpg','/_blob/c81d041a46676329bc60b12647d78961']).catch(()=>null)]).then(([g,t,d])=>got(g,t,d)).catch(e=>{console.error(e);fail()});
+Promise.all([first(gl,['../leopard_gecko.glb','/_blob/85865cf53587307a7d113f5f83b7e1eb'],prog),first(tl,['../textures/tangerine.jpg','/_blob/b9b3f736f5b2b298c288463be617adb3']).catch(()=>null),first(tl,['../textures/eye_day.jpg','/_blob/c81d041a46676329bc60b12647d78961']).catch(()=>null)]).then(([g,t,d])=>got(g,t,d)).catch(e=>{console.error(e);fail()});
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{

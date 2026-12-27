@@ -32,6 +32,7 @@ button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="gecko.js"></script>
 <script>
 {
 const box=document.getElementById('v'),load=document.getElementById('load'),V3=THREE.Vector3;
@@ -76,7 +77,7 @@ gl_FragColor=vec4((outgoingLight-totalSpecular)*mix(1.,.78,rim)*a+totalSpecular*
 const prog=e=>{load.textContent=e.total?`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`:`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`};
 // on the site the file sits next to this folder; as a claude.ai artifact it sits beside it
 const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
-first(new THREE.GLTFLoader(),['../gecko_box.glb','gecko_box.glb'],prog).then(g=>{
+let room3=null;const furnished=first(new THREE.GLTFLoader(),['../gecko_box.glb','gecko_box.glb'],prog).then(g=>{room3=g.scene;
   const parts=[],aniso=r.capabilities.getMaxAnisotropy();g.scene.updateMatrixWorld(true);g.scene.traverse(o=>{if(o.name==='cage_lid')lid=o;if(o.isMesh)parts.push(o)});
   for(const o of parts){const m=o.material,n=m.name;o.castShadow=o.receiveShadow=true;for(const t of[m.map,m.normalMap])if(t)t.anisotropy=aniso;
     if(n==='acrylic'||n==='acrylic_edge'){o.receiveShadow=false;o.castShadow=false;const c=o.worldToLocal(new V3(0,.1,0)),near=o.clone();near.castShadow=false;
@@ -91,27 +92,28 @@ first(new THREE.GLTFLoader(),['../gecko_box.glb','gecko_box.glb'],prog).then(g=>
   const soft=new THREE.Mesh(new THREE.PlaneGeometry(.56,.46).rotateX(-Math.PI/2),new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:'varying vec2 p;void main(){p=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 p;void main(){vec2 q=abs(p)-vec2(.195,.145);float d=length(max(q,0.));gl_FragColor=vec4(0.,0.,0.,.09*pow(1.-smoothstep(0.,.075,d),2.));}'}));soft.position.y=-.0006;scene.add(soft);
   load.remove();
 }).catch(e=>{console.error(e);load.textContent='모델을 불러오지 못했습니다'});
-// the gecko: its own finished file, laid on the paper between the coconut and the dish; it breathes, looks about and blinks
-let mixer=null;const lids=[];let shut=0,blinkAt=0,blinkT=-1,shade=0;
+// the gecko: its own finished file; gecko.js gives it its life
+let pet=null,shade=0;
 const lidMap=()=>{const c=document.createElement('canvas');c.width=4;c.height=64;const x=c.getContext('2d'),g=x.createLinearGradient(0,64,0,0);
   for(const [t,q] of [[0,'#cf8322'],[.22,'#cf8322'],[.62,'#e8ba5c'],[1,'#e8ba5c']])g.addColorStop(t,q);x.fillStyle=g;x.fillRect(0,0,4,64);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.flipY=false;return t};
-Promise.all([first(new THREE.GLTFLoader(),['../../leopard-gecko/leopard_gecko.glb','leopard_gecko.glb']),first(new THREE.TextureLoader(),['../../leopard-gecko/textures/tangerine.jpg','tangerine.jpg'])]).then(([g,tex])=>{
-  const m=g.scene,aniso=r.capabilities.getMaxAnisotropy();m.position.set(-.06,.00672,.05);m.rotation.set(.013,-8*Math.PI/180,-.0115,'YXZ');      // each foot down on the uneven paper
- 
+Promise.all([first(new THREE.GLTFLoader(),['../../leopard-gecko/leopard_gecko.glb','leopard_gecko.glb']),first(new THREE.TextureLoader(),['../../leopard-gecko/textures/tangerine.jpg','tangerine.jpg']),furnished]).then(([g,tex])=>{if(!room3)return;
+  const m=g.scene,aniso=r.capabilities.getMaxAnisotropy();
   tex.flipY=false;tex.encoding=THREE.sRGBEncoding;
   m.traverse(o=>{if(!o.isMesh)return;o.frustumCulled=false;o.castShadow=o.receiveShadow=true;const q=o.material,n=q.name;
     if(n==='skin'&&q.map!==tex){q.map.dispose();q.map=tex}if(n==='lid'&&!q.userData.t){q.userData.t=1;q.map=lidMap()}if(n==='mouth')o.castShadow=false;
-    if(q.map)q.map.anisotropy=aniso;q.envMapIntensity=n==='eye'?.5:.52;if(o.morphTargetDictionary&&'closed'in o.morphTargetDictionary)lids.push(o)});
-  mixer=new THREE.AnimationMixer(m);mixer.clipAction(g.animations.find(a=>a.name==='idle')).play();mixer.update(0);blinkAt=performance.now()+2500;scene.add(m);r.shadowMap.needsUpdate=true;
+    if(q.map)q.map.anisotropy=aniso;q.envMapIntensity=n==='eye'?.5:.52});
+  const named=re=>{const a=[];room3.traverse(o=>{if(o.isMesh&&(re.test(o.name)||re.test(o.parent.name)))a.push(o)});return a};
+  pet=Gecko(THREE,m,{towel:named(/^towel_/),solids:named(/^(coconut_|dish_|humid_tub|humid_lid)/),hide:{x:-12.9,z:-7.9,a:-31*Math.PI/180},dish:{x:10.2,z:6.9,r:4.5},tub:{x:10.2,z:-7.4,w:8.3},start:[-2.5,3.6,24*Math.PI/180]});
+  PET.copy(pet.pos);scene.add(m);r.shadowMap.needsUpdate=true;
 }).catch(e=>console.error(e));
-const live=(dt,now)=>{const calm=calmly();if(!calm){mixer.update(dt);if((shade+=dt)>.066){shade=0;r.shadowMap.needsUpdate=true}}
-  if(blinkT<0&&now>blinkAt&&!calm)blinkT=0;let to=0;if(blinkT>=0){blinkT+=dt;to=blinkT<.2?1:0;if(blinkT>.2){blinkT=-1;blinkAt=now+3500+Math.random()*4500}}
-  const s=dt/(to>shut?.13:.2);shut+=Math.max(-s,Math.min(s,to-shut));for(const o of lids){const d=o.morphTargetDictionary,w=o.morphTargetInfluences;w[d.half]=shut<.5?shut*2:2-shut*2;w[d.closed]=shut<.5?0:shut*2-1}};
+const live=dt=>{if(calmly())return;pet.update(dt);if((shade+=dt)>(touch?.06:pet.moving?.03:.066)){shade=0;r.shadowMap.needsUpdate=true}
+  // the near view goes along with it
+  const x=PET.x,y=PET.y,z=PET.z;PET.lerp(pet.pos,Math.min(1,dt*2.2));if(looks===PET&&!glide){mid.copy(PET);ctl.target.copy(PET);cam.position.x+=PET.x-x;cam.position.y+=PET.y-y;cam.position.z+=PET.z-z}};
 let last=performance.now();
 const tick=now=>{
   requestAnimationFrame(tick);const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
   if(glide){glide.t=Math.min(1,glide.t+dt/.8);const k=1-Math.pow(1-glide.t,3);mid.lerpVectors(glide.m0,glide.at,k);ctl.target.copy(mid);put(...glide.from.map((v,i)=>v+glide.by[i]*k));if(glide.t>=1)glide=null}
-  ctl.update();if(mixer)live(dt,now);
+  ctl.update();if(pet)live(dt);
   if(cover)cover.renderOrder=cam.position.y>.061?4:2;
   if(lid){const to=up?1.83:0,was=ang;if(calmly()){ang=to;vel=0}else{vel+=((to-ang)*46-vel*12.5)*dt;ang+=vel*dt;if(ang<0){ang=0;vel=0}}lid.rotation.x=-ang;if(ang!==was)r.shadowMap.needsUpdate=true;
     // the view makes room for the raised lid
