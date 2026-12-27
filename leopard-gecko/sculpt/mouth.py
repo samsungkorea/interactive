@@ -157,7 +157,7 @@ hh = np.interp(ts, [.1, .3, .7], [-.10, -.13, -.275]) + tk * pr - .016 * np.exp(
 q = np.arange(na * nbk).reshape(na, nbk); Ft = np.r_[np.c_[q[:-1, :-1].ravel(), q[1:, :-1].ravel(), q[1:, 1:].ravel()], np.c_[q[:-1, :-1].ravel(), q[1:, 1:].ravel(), q[:-1, 1:].ravel()]]
 Pt = world(ts, ty, hh); fl = np.cross(Pt[Ft[:, 1]] - Pt[Ft[:, 0]], Pt[Ft[:, 2]] - Pt[Ft[:, 0]])[:, 2].sum() < 0; add(Pt, Ft[:, ::-1] if fl else Ft, A(ts, ty, 0, 0), np.nan_to_num(LinearNDInterpolator(P2, wl)(ts, ty)))      # it rides on the floor beneath it
 # the cheek: a thick web of skin between the jaws in front of the corner. Shut, it lies folded flat between the lips
-nu, nv_, nt_ = 26, 40, 8; sv = np.linspace(0, 1, nv_); tgt = gaussian_filter1d(PchipInterpolator([0, .10, .27, .47, .70, .90, 1], [1.42, 1.15, .95, .98, .88, .82, .84])(sv), 1.2, mode='nearest')      # how far before the hinge the edge stands, from upper lip to lower
+nu, nv_, nt_ = 26, 40, 8; sv = np.linspace(0, 1, nv_); tgt = .84 + .50 * (1 - sv / .8) ** 2      # how far before the hinge the edge stands, from upper lip to lower: one clean curve
 sg_ = np.linspace(1.2, 2.29, 120); rg_ = world(sg_, np.zeros(120), np.zeros(120)); se = []
 for v, f in zip(sv, tgt): x_ = opened(rg_, v * jaw(sg_, np.full(120, -1e-6)))[0][::-1, 0] - hg[0]; se.append(np.interp(f, np.maximum.accumulate(x_) + 1e-6 * np.arange(120), sg_[::-1]))
 se = gaussian_filter1d(np.array(se), 1.2, mode='nearest')
