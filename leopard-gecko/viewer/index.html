@@ -14,12 +14,12 @@ body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,"Apple SD Got
 canvas{display:block;outline:none}
 #ui{position:fixed;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;color:var(--mute);font-size:13px}
 .btns,.btns div{display:flex;gap:8px}
-button{pointer-events:auto;font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 14px;cursor:pointer;transition:transform .12s cubic-bezier(.2,.8,.2,1);-webkit-tap-highlight-color:transparent;user-select:none}
+button{pointer-events:auto;font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 14px;cursor:pointer;white-space:nowrap;transition:transform .12s cubic-bezier(.2,.8,.2,1);-webkit-tap-highlight-color:transparent;user-select:none}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 button:active{transform:scale(.96)}
 button:focus{outline:none}
 button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
-@media(max-width:640px){.btns{flex-direction:column;align-items:flex-end}#ui{align-items:flex-end;justify-content:flex-end}#ui>span{display:none}#ui>.on{display:block;position:absolute;left:0;bottom:12px}}
+@media(max-width:640px){.btns button{padding:0 10px}.btns div{gap:6px}.btns{flex-direction:column;align-items:flex-end}#ui{align-items:flex-end;justify-content:flex-end}#ui>span{display:none}#ui>.on{display:block;position:absolute;left:0;bottom:12px}}
 #pick{position:fixed;top:14px;left:16px;right:16px;display:flex;flex-wrap:wrap;gap:8px;pointer-events:none}
 .seg{position:relative;display:flex;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--btn)}
 .seg button{position:relative;border:0;background:none;height:40px;color:var(--mute);transition:color .2s,transform .12s cubic-bezier(.2,.8,.2,1)}
@@ -33,7 +33,7 @@ button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 <div id="load">모델 불러오는 중…</div>
 <div id="v"></div>
 <div id="pick"><div id="morph" class="seg" role="group" aria-label="모프"><i></i><button type="button" aria-pressed="true">탠저린</button><button type="button" aria-pressed="false">하이옐로우</button></div><div id="pupil" class="seg" role="group" aria-label="동공"><i></i><button type="button" aria-pressed="false">낮 눈</button><button type="button" aria-pressed="true">야간 눈</button></div></div>
-<div id="ui"><span id="hint">드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><div><button id="clay" type="button" aria-pressed="false">형태만</button><button id="blink" type="button" aria-pressed="false">눈 감기</button><button id="walk" type="button" aria-pressed="false">걷기</button><button id="pose" type="button" aria-pressed="false">자세</button></div><div><button id="top" type="button">위</button><button id="face" type="button">얼굴</button><button id="reset" type="button">전체</button></div></div></div>
+<div id="ui"><span id="hint">드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><div><button id="clay" type="button" aria-pressed="false">형태만</button><button id="blink" type="button" aria-pressed="false">눈 감기</button><button id="mouth" type="button" aria-pressed="false">입 벌리기</button><button id="walk" type="button" aria-pressed="false">걷기</button><button id="pose" type="button" aria-pressed="false">자세</button></div><div><button id="top" type="button">위</button><button id="face" type="button">얼굴</button><button id="reset" type="button">전체</button></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
@@ -68,6 +68,17 @@ const lids=[];let shut=0,held=false,blinkAt=performance.now()+2500,blinkT=-1;
 const setLids=k=>{for(const m of lids){const d=m.morphTargetDictionary,w=m.morphTargetInfluences;w[d.half]=k<.5?k*2:2-k*2;w[d.closed]=k<.5?0:k*2-1}};
 const eyeBtn=document.getElementById('blink');
 eyeBtn.addEventListener('click',()=>{held=!held;blinkT=-1;eyeBtn.setAttribute('aria-pressed',held)});
+// the jaw: a damped spring that can be turned round at any moment; the neck rears up and the chin clears the ground
+const jaw={k:0,v:0,on:false,b:null,up:[],a:null,sag:[],GAPE:49*Math.PI/180},jawBtn=document.getElementById('mouth');let lift=0;
+jawBtn.addEventListener('click',()=>{jaw.on=!jaw.on;jawBtn.setAttribute('aria-pressed',jaw.on)});
+const gape=dt=>{const to=jaw.on?1:0;
+  if(calmly()){jaw.k=to;jaw.v=0}else for(let i=0;i<4;i++){const h=dt/4;jaw.v+=((to-jaw.k)*90-jaw.v*17.5)*h;jaw.k+=jaw.v*h}
+  if(Math.abs(to-jaw.k)+Math.abs(jaw.v)<1e-4){jaw.k=to;jaw.v=0}
+  if(!jaw.b)return;const k=Math.max(0,jaw.k);
+  jaw.b.o.quaternion.copy(jaw.b.rest).multiply(qA.setFromAxisAngle(jaw.a,-jaw.GAPE*k));
+  for(const g of jaw.sag){g.o.position.copy(g.at);if(k)g.o.position.add(vA.copy(g.d).multiplyScalar(k).applyQuaternion(qB.copy(jaw.b.o.quaternion).invert().multiply(jaw.b.rest).slerp(qI,g.o.parent===jaw.b.o?0:1)))}      // the skin of the throat hangs from chin to neck
+  lift=posing?0:calmly()?k:lift+(k-lift)*Math.min(1,dt*14);
+  if(lift>1e-4)for(const u of jaw.up)u.b.o.quaternion.multiply(qA.setFromAxisAngle(u.a,u.r*lift))};
 // the skeleton: idle and walk crossfade; in pose mode a grabbed part is turned at its joints to follow the pointer,
 // and leaving the mode eases back into the animation
 const calmly=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -75,13 +86,13 @@ let mixer=null,acts={},mesh=null,walking=false,posing=false,poseW=0,drag=null;co
 const walkBtn=document.getElementById('walk'),poseBtn=document.getElementById('pose'),hint=document.getElementById('hint'),hint0=hint.textContent;
 const setWalk=on=>{if(on&&posing)setPose(false);walking=on;walkBtn.setAttribute('aria-pressed',on)};
 const setPose=on=>{if(on&&walking)setWalk(false);posing=on;drag=null;poseBtn.setAttribute('aria-pressed',on);hint.classList.toggle('on',on);hint.textContent=on?'고개·꼬리·다리를 잡고 끌기':hint0;r.domElement.style.cursor='';
-  if(on){for(const b of bones)b.pose.copy(b.o.quaternion);poseW=1}};
+  if(on){for(const b of bones)b.pose.copy(b.o.quaternion);poseW=1;lift=0}};
 walkBtn.addEventListener('click',()=>{if(mixer)setWalk(!walking)});
 poseBtn.addEventListener('click',()=>{if(mixer)setPose(!posing)});
 const LIMIT={head:35,neck:32,tail:32,_upper:55,_lower:60},ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),plane=new THREE.Plane();
 const aim=e=>{const q=r.domElement.getBoundingClientRect();ndc.set((e.clientX-q.left)/q.width*2-1,1-(e.clientY-q.top)/q.height*2);ray.setFromCamera(ndc,cam)};
 const chainOf=n=>{let m;
-  if(n==='head'||n==='neck')return['head','neck'];
+  if(/^(head|neck|jaw|throat|gular)$/.test(n))return['head','neck'];
   if(m=n.match(/^tail(\d)/))return[0,1,2,3].map(i=>+m[1]-i).filter(i=>i>0).map(i=>'tail'+i);
   if(m=n.match(/^((?:arm|leg)_[LR])_(\w+)/))return m[2]==='upper'?[m[1]+'_upper']:[m[1]+'_lower',m[1]+'_upper'];
   return null};
@@ -115,7 +126,8 @@ const animate=dt=>{
   mixer.update(posing?0:dt);
   poseW=posing?1:calm?0:Math.max(0,poseW-dt/.55);const k=poseW*poseW*(3-2*poseW);
   for(const b of bones){b.base.copy(b.o.quaternion);if(k)b.o.quaternion.slerp(b.pose,k)}
-  if(drag)pull(dt)};
+  if(drag)pull(dt);
+  gape(dt)};
 const clay=document.getElementById('clay');let skin=null,map=null,plain=false;
 clay.addEventListener('click',()=>{if(!skin)return;plain=!plain;clay.setAttribute('aria-pressed',plain);
   skin.map=plain?null:map;skin.color.set(plain?0x8f867b:0xffffff);skin.needsUpdate=true;for(const p of pale){p.m.color.copy(plain?skin.color:p.c);p.m.map=plain?null:p.t;p.m.needsUpdate=true}});
@@ -140,11 +152,14 @@ const lidMap=()=>{const c=document.createElement('canvas');c.width=4;c.height=64
   for(const [t,q] of [[0,'#cf8322'],[.22,'#cf8322'],[.62,'#e8ba5c'],[1,'#e8ba5c']])g.addColorStop(t,q);x.fillStyle=g;x.fillRect(0,0,4,64);return new THREE.CanvasTexture(c)};
 const got=(g,tex,day)=>{
   const m=g.scene;scene.add(m);
-  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&o.material.name==='lid'&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone(),t:o.material.map});if(o.isMesh)o.frustumCulled=false;if(o.isBone){const k=Object.keys(LIMIT).find(k=>o.name.includes(k));bones.push({o,rest:o.quaternion.clone(),base:o.quaternion.clone(),pose:o.quaternion.clone(),max:(LIMIT[k]||0)*Math.PI/180})}if(o.isSkinnedMesh&&o.material.name==='skin')mesh=o;if(o.morphTargetInfluences)lids.push(o);if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.4:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
+  m.traverse(o=>{if(o.material&&o.material.name==='skin'){skin=o.material;map=skin.map}if(o.material&&/^(lid|mouth)$/.test(o.material.name)&&!pale.some(p=>p.m===o.material))pale.push({m:o.material,c:o.material.color.clone(),t:o.material.map});if(o.isMesh)o.frustumCulled=false;if(o.isBone){const k=Object.keys(LIMIT).find(k=>o.name.includes(k));bones.push({o,rest:o.quaternion.clone(),base:o.quaternion.clone(),pose:o.quaternion.clone(),max:(LIMIT[k]||0)*Math.PI/180})}if(o.isSkinnedMesh&&o.material.name==='skin')mesh=o;if(o.morphTargetInfluences)lids.push(o);if(o.material){o.material.envMapIntensity=o.material.name==='eye'?.4:.38;if(o.material.map)o.material.map.anisotropy=r.capabilities.getMaxAnisotropy()}});
+  // both turn about the gecko's left-right axis, whichever way their own axes lie
+  m.updateMatrixWorld(true);const across=b=>new THREE.Vector3(0,0,1).applyQuaternion(b.o.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
+  jaw.b=bones.find(b=>b.o.name==='jaw');if(jaw.b){jaw.a=across(jaw.b);jaw.up=[['neck',21],['head',-7]].map(([n,d])=>{const b=bones.find(b=>b.o.name===n);return{b,a:across(b),r:d*Math.PI/180}});jaw.sag=['throat','gular'].map(n=>{const o=bones.find(b=>b.o.name===n).o;return{o,at:o.position.clone(),d:new THREE.Vector3(0,-.0074,0).applyQuaternion(o.parent.getWorldQuaternion(new THREE.Quaternion()).invert())}})}else jawBtn.remove();
   mixer=new THREE.AnimationMixer(m);
   for(const n of['idle','walk']){acts[n]=mixer.clipAction(g.animations.find(a=>a.name===n));acts[n].play().setEffectiveWeight(n==='idle'?1:0)}
   if(day){const eyes=new Set();m.traverse(o=>{if(o.material&&o.material.name==='eye')eyes.add(o.material)});for(const e of eyes)twoPupils(e,day)}else document.getElementById('pupil').remove();
-  if(tex){twoMaps(skin,tex);twoMaps(pale[0].m,lidMap())}else{document.getElementById('morph').remove()}
+  if(tex){twoMaps(skin,tex);twoMaps(pale.find(p=>p.m.name==='lid').m,lidMap())}else{document.getElementById('morph').remove()}
   const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());
   fit();
   // the whole gecko across the narrower side of the screen (portrait phones too)
@@ -161,12 +176,12 @@ fail=()=>{load.textContent='모델을 불러오지 못했습니다'};
 const gl=new THREE.GLTFLoader(),tl=new THREE.TextureLoader();
 // on the site the files sit next to this folder; as a claude.ai artifact they are uploaded assets
 const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
-Promise.all([first(gl,['../leopard_gecko.glb','/_blob/edd549d8325713b1688bb23347c321c4'],prog),first(tl,['../textures/tangerine.jpg','/_blob/b9b3f736f5b2b298c288463be617adb3']).catch(()=>null),first(tl,['../textures/eye_day.jpg','/_blob/c81d041a46676329bc60b12647d78961']).catch(()=>null)]).then(([g,t,d])=>got(g,t,d)).catch(e=>{console.error(e);fail()});
+Promise.all([first(gl,['../leopard_gecko.glb','/_blob/721644989b3a10a033bb511eb7c9833d'],prog),first(tl,['../textures/tangerine.jpg','/_blob/b9b3f736f5b2b298c288463be617adb3']).catch(()=>null),first(tl,['../textures/eye_day.jpg','/_blob/c81d041a46676329bc60b12647d78961']).catch(()=>null)]).then(([g,t,d])=>got(g,t,d)).catch(e=>{console.error(e);fail()});
 const ease=t=>1-Math.pow(1-t,3);
 let last=performance.now();
 const tick=now=>{
   requestAnimationFrame(tick);
-  const dt=Math.min(.05,(now-last)/1000);last=now;
+  const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
   if(glide){glide.t=Math.min(1,glide.t+dt/.7);const k=ease(glide.t);
     cam.position.lerpVectors(glide.p0,glide.v.pos,k);ctl.target.lerpVectors(glide.t0,glide.v.tgt,k);
     if(glide.t>=1)glide=null}

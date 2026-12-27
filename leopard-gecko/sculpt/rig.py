@@ -27,6 +27,7 @@ LN = ['arm_L', 'arm_R', 'leg_L', 'leg_R']
 for n, m in zip(LN, S.LIMBS):
     J = m['J']; B[n + '_upper'] = ('chest' if n[0] == 'a' else 'hips', J[0], J[1]); B[n + '_lower'] = (n + '_upper', J[1], J[2]); B[n + '_foot'] = (n + '_lower', J[2], J[3])
     for k, p in enumerate(S.toe_paths(m)): B[f'{n}_toe{k + 1}'] = (n + '_foot', p[0], p[3])
+B['jaw'] = ('head', S.place(2.85, 0, 0, S.mouth_z(2.85) - float(S._zs(2.85))), S.place(.5, 0, 0, S.mouth_z(.5) - float(S._zs(.5)) - .15)); B['jaw'] = ('head', *[NAPE + (p - NAPE) * HEAD for p in B['jaw'][1:]]); h_ = S.place(2.9, 0, 0, -.55); B['throat'] = ('head', NAPE + (h_ - NAPE) * HEAD, NAPE + (h_ + [.8, 0, 0] - NAPE) * HEAD); B['gular'] = ('jaw', *B['throat'][1:])      # last: the trunk's bones are counted from the front
 arm = bpy.data.objects.new('skeleton', bpy.data.armatures.new('skeleton')); sc.collection.objects.link(arm)
 bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='EDIT')
 for n, (p, a, b) in B.items():
@@ -62,13 +63,18 @@ ed = np.empty(len(lo.data.edges) * 2, 'i4'); lo.data.edges.foreach_get('vertices
 from scipy.sparse import coo_matrix
 A = coo_matrix((np.ones(len(ed) * 2), (np.r_[ed[:, 0], ed[:, 1]], np.r_[ed[:, 1], ed[:, 0]])), shape=(nv, nv)).tocsr(); A = A.multiply(1 / np.maximum(np.asarray(A.sum(1)), 1)).tocsr()
 for _ in range(10): W = .5 * W + .5 * (A @ W)
+q = np.empty(nv, 'f4'); lo.data.attributes['with_jaw'].data.foreach_get('value', q); W[:, ix['jaw']] = W[:, ix['head']] * q; W[:, ix['head']] *= 1 - q; g_ = np.empty(nv, 'f4'); lo.data.attributes['with_throat'].data.foreach_get('value', q); lo.data.attributes['with_gular'].data.foreach_get('value', g_); W *= (1 - q - g_)[:, None]; W[:, ix['throat']], W[:, ix['gular']] = q, g_      # mouth.py says what hangs on the jaw
 W[W < np.sort(W, 1)[:, [-4]]] = 0; W /= W.sum(1, keepdims=True)
 for o in obs:
     gs = {n: o.vertex_groups.new(name=n) for n in (names if o is lo else ['head'])}
     if o is lo:
         for i, n in enumerate(names):
             for v in np.nonzero(W[:, i] > .002)[0]: gs[n].add([int(v)], float(W[v, i]), 'REPLACE')
-        o.data.attributes.remove(o.data.attributes['rest'])
+        o.data.attributes.remove(o.data.attributes['rest']); o.data.attributes.remove(o.data.attributes['with_throat']); o.data.attributes.remove(o.data.attributes['with_gular']); o.data.attributes.remove(o.data.attributes['with_jaw'])
+    elif o.name == 'mouth':
+        gs['jaw'] = o.vertex_groups.new(name='jaw')
+        for v, a in enumerate(o.data.attributes['with_jaw'].data): gs['head'].add([v], 1 - a.value, 'REPLACE'); gs['jaw'].add([v], a.value, 'REPLACE')
+        o.data.attributes.remove(o.data.attributes['with_jaw'])
     else: gs['head'].add(list(range(len(o.data.vertices))), 1, 'REPLACE')
     o.parent = arm; o.modifiers.new('skeleton', 'ARMATURE').object = arm
 
@@ -91,7 +97,7 @@ def solve(R, off, feet):
         n0 = np.cross(J[1] - J[0], J[2] - J[1]); n1 = np.cross(El - Sh, Wr - El)
         R[n + '_upper'] = frame2(El - Sh, n1) @ frame2(J[1] - J[0], n0).T; R[n + '_lower'] = frame2(Wr - El, n1) @ frame2(J[2] - J[1], n0).T; R[n + '_foot'] = F
         for k in range(5): R[f'{n}_toe{k + 1}'] = Rz(turn) @ rot(ax, curl)
-    return R
+    R['jaw'] = R['throat'] = R['gular'] = R['head']; return R
 rest_pole = [(m['J'][1] - m['J'][0]) - S.unit(m['J'][2] - m['J'][0]) * ((m['J'][1] - m['J'][0]) @ S.unit(m['J'][2] - m['J'][0])) for m in S.LIMBS]
 def idle(t):                                              # t 0..1 over six seconds
     w = 2 * math.pi * t; R = {n: np.eye(3) for n in chain}; k = math.sin(w)
