@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>습식 은신처 3D 모델</title>
-<meta name="claude:search" content="파충류용 습식 은신처 3D 모델 뷰어. 투명한 통에 구멍 뚫린 반투명 남색 뚜껑이 덮여 있고, 드래그로 돌려 보거나 뚜껑을 열 수 있다.">
+<meta name="claude:search" content="파충류용 습식 은신처 3D 모델 뷰어. 투명한 통에 구멍 뚫린 반투명 남색 뚜껑이 덮여 있고 안에 코코피트가 깔려 있다. 드래그로 돌려 보거나 뚜껑을 열 수 있다.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#eef1f3,#141617);--ink:light-dark(#17191a,#eceff1);--mute:light-dark(#5f676d,#9aa3a9);--btn:light-dark(#fff,#24282a);--line:light-dark(#d5dade,#33393c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -37,7 +37,7 @@ button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 const box=document.getElementById('v'),load=document.getElementById('load'),V3=THREE.Vector3;
 const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
 r.setPixelRatio(Math.min(devicePixelRatio,2));r.outputEncoding=THREE.sRGBEncoding;
-r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFShadowMap;box.appendChild(r.domElement);
+r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFShadowMap;r.shadowMap.autoUpdate=false;box.appendChild(r.domElement);
 const scene=new THREE.Scene();
 scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironment(),.04).texture;
 const key=new THREE.DirectionalLight(0xffffff,.8);key.position.set(.16,.46,.20);key.castShadow=true;key.shadow.mapSize.set(2048,2048);
@@ -64,16 +64,19 @@ const prog=e=>{load.textContent=e.total?`모델 불러오는 중… ${Math.round
 // on the site the files sit next to this folder; as a claude.ai artifact they sit beside it
 const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
 // see-through plastic: more solid where the wall is seen edge-on, highlights kept on top
-const plastic=(m,edge)=>{m.transparent=true;m.depthWrite=false;m.side=THREE.FrontSide;m.blending=THREE.CustomBlending;m.blendSrc=THREE.OneFactor;m.blendDst=THREE.OneMinusSrcAlphaFactor;
-  m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <output_fragment>',`float g=clamp(.8*max(totalSpecular.r,max(totalSpecular.g,totalSpecular.b)),0.,1.);
+const plastic=(m,edge,wet)=>{m.transparent=true;m.depthWrite=false;m.side=THREE.FrontSide;m.blending=THREE.CustomBlending;m.blendSrc=THREE.OneFactor;m.blendDst=THREE.OneMinusSrcAlphaFactor;
+  m.onBeforeCompile=s=>{s.vertexShader='varying float up;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nup=position.y;');s.fragmentShader='varying float up;\n'+s.fragmentShader.replace('#include <output_fragment>',`float g=clamp(.8*max(totalSpecular.r,max(totalSpecular.g,totalSpecular.b)),0.,1.);
 float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.5);float a=mix(diffuseColor.a,${edge.toFixed(2)},rim);
+${wet?'a*=mix(.5,1.,smoothstep(.0225,.026,up));      // the haze clears where damp peat lies against the wall':''}
 gl_FragColor=vec4((outgoingLight-totalSpecular)*mix(1.,.78,rim)*a+totalSpecular*(1.-a*.5),a+(1.-a)*g);`).replace('#include <encodings_fragment>','gl_FragColor.rgb=linearToOutputTexel(vec4(gl_FragColor.rgb/max(gl_FragColor.a,.0001),1.)).rgb*gl_FragColor.a;')};m.needsUpdate=true};
 let tub=null;
 Promise.all([first(new THREE.GLTFLoader(),['../humid_hide.glb','humid_hide.glb'],prog),first(new THREE.TextureLoader(),['../textures/ground.jpg','ground.jpg']).catch(()=>null)]).then(([g,soft])=>{
-  g.scene.traverse(o=>{if(o.name==='lid')lid=o;if(o.name==='tub')tub=o;if(!o.isMesh)return;o.castShadow=true;const m=o.material;
-    if(m.name==='white'){m.envMapIntensity=.6;m.aoMapIntensity=.5;plastic(m,.62)}
+  g.scene.traverse(o=>{if(o.name==='lid')lid=o;if(o.name==='tub')tub=o;if(!o.isMesh)return;const m=o.material;o.castShadow=m.name!=='white';
+    if(m.name==='peat'||m.name==='coir'){o.receiveShadow=true;m.envMapIntensity=.75;return}
+    
+    if(m.name==='white'){m.envMapIntensity=.6;m.aoMapIntensity=.5;plastic(m,.62,true)}
     else{m.envMapIntensity=.42;plastic(m,.86)}});
-  scene.add(g.scene);
+  scene.add(g.scene);r.shadowMap.needsUpdate=true;
   // the floor shows only as shadow, and only from above
   const flat=new THREE.PlaneGeometry(.36,.36);flat.rotateX(-Math.PI/2);
   const cast=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.ShadowMaterial({opacity:.08,depthWrite:false}));cast.receiveShadow=true;cast.renderOrder=-2;scene.add(cast);
@@ -86,8 +89,9 @@ const tick=now=>{
   requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000);last=now;
   if(glide){glide.t=Math.min(1,glide.t+dt/.8);const k=1-Math.pow(1-glide.t,3);put(...glide.from.map((v,i)=>v+glide.by[i]*k));if(glide.t>=1)glide=null}
   ctl.update();
-  if(lid){const to=off?1:0;if(calmly()){at=to;vel=0}else{vel+=((to-at)*30-vel*10.6)*dt;at=Math.max(0,Math.min(1,at+vel*dt))}
+  if(lid){const to=off?1:0,was=at;if(calmly()){at=to;vel=0}else{vel+=((to-at)*30-vel*10.6)*dt;at=Math.max(0,Math.min(1,at+vel*dt))}
     lid.position.set(.205*step(.1,.72,at),.05*step(0,.35,at)-.1047*step(.68,1,at),0);
+    if(at!==was)r.shadowMap.needsUpdate=true;
     lid.renderOrder=(at>.45?cam.position.x>.1:cam.position.y>.055)?2:0;tub.renderOrder=1;      // farther one first
     // the view makes room for it
     const w=step(0,.6,at),x=.1*w-mid.x;mid.x+=x;cam.position.x+=x;ctl.target.x=mid.x;cam.fov=30+12*w;cam.updateProjectionMatrix()}

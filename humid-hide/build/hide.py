@@ -77,6 +77,20 @@ for o, other in ((lid, tub), (tub, lid)):
     other.hide_render = True; im, t, nt = bake(o, 1024, 128); other.hide_render = False; soften(im, .8); g = nt.nodes.new('ShaderNodeGroup'); g.node_tree = gr; nt.links.new(t.outputs[0], g.inputs[0])
 bpy.ops.mesh.primitive_plane_add(size=.36); fl = bpy.context.object; fl.name = 'floor'; m = bpy.data.materials.new('f'); m.use_nodes = True; fl.data.materials.append(m); im, _, _ = bake(fl, 512, 128); soften(im, 3)
 im.filepath_raw = os.path.dirname(OUT) + '/textures/ground.jpg'; im.file_format = 'JPEG'; im.save(quality=90); bpy.data.objects.remove(fl)
+# --- coco peat, 40 % of the depth inside
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import peat
+FLOOR, LIP = 1.3, H - 1.7; LEVEL = FLOOR + .4 * (LIP - FLOOR)
+inner = [p for p in rounded([(9.4, -1.7, .7), (9.7, -4, 1), (15.1, -H + 1.3, 5), (24, -H + 1.3, 0)]) if p.x < 23][::-1]; iz, ix = [p.y + H - FLOOR for p in inner], [p.x for p in inner]
+parts = peat.build(lambda d: [v.to_2d() for v in ring(d, 0)], lambda z: np.interp(z, iz, ix), LEVEL - FLOOR - .25)
+texc, texn = peat.textures(os.path.dirname(OUT) + '/textures'); mats = []
+m = bpy.data.materials.new('peat'); m.use_nodes = True; nt = m.node_tree; p = nt.nodes['Principled BSDF']; p.inputs['Roughness'].default_value = .93; tc = nt.nodes.new('ShaderNodeTexImage'); tc.image = bpy.data.images.load(texc); nt.links.new(tc.outputs[0], p.inputs['Base Color'])
+tn = nt.nodes.new('ShaderNodeTexImage'); tn.image = bpy.data.images.load(texn); tn.image.colorspace_settings.name = 'Non-Color'; nm = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(tn.outputs[0], nm.inputs['Color']); nt.links.new(nm.outputs[0], p.inputs['Normal'])
+fm = plastic('coir', (98, 67, 44), 1, .85); extra = []
+for name, (v, f, uv), mat in zip(('peat', 'crumbs', 'coir'), parts, (m, m, fm)):
+    me = bpy.data.meshes.new(name); me.from_pydata(((np.asarray(v) + [0, 0, FLOOR + .25]) * .001).tolist(), [], f); me.materials.append(mat); me.shade_smooth()
+    if uv: me.uv_layers.new(name='uv').data.foreach_set('uv', np.asarray(uv, 'f4').ravel())
+    if name == 'peat': print('lid-height share of peat, mean:', round((v[v[:, 2] > 12][-6000:, 2].mean() + .25) / (LIP - FLOOR), 3))
+    o = bpy.data.objects.new(name, me); sc.collection.objects.link(o); extra.append(o)
 bpy.ops.wm.save_as_mainfile(filepath=os.environ.get('BLEND', '/tmp/hide.blend')); bpy.ops.object.select_all(action='SELECT')
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_image_format='JPEG', export_image_quality=90)
-print('lid', [round(v * 100, 2) for v in lid.dimensions], 'tub', [round(v * 100, 2) for v in tub.dimensions], 'tris', sum(len(p.vertices) - 2 for o in (lid, tub) for p in o.data.polygons), os.path.getsize(OUT) // 1024, 'KB')
+print('lid', [round(v * 100, 2) for v in lid.dimensions], 'tub', [round(v * 100, 2) for v in tub.dimensions], 'tris', sum(len(p.vertices) - 2 for o in [lid, tub] + extra for p in o.data.polygons), os.path.getsize(OUT) // 1024, 'KB')
