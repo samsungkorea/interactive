@@ -56,7 +56,7 @@ const nA=new T.Vector3(),cand=[],toe=new T.Vector3();const hold=(I,m,n,J,reach,c
   else{const s=rim(x,z,nA),a=nA.x,b=nA.z,p=Math.max(0,(climb?.9:.5)-s),X=x+a*p,Z=z+b*p,q=inBowl(X,Z)||.01,u=(X-dish.x)/q,w=(Z-dish.z)/q;
     if(s>-2.6){if(q<4.2){const Q_=Math.min(q,2.4),X=dish.x+u*Q_,Z=dish.z+w*Q_,out=clamp(u*toe.x+w*toe.z,-1,1),A=Q_-1+Math.max(0,out),B_=Q_+1+.6*Math.max(0,out),hA=table(BOWL,Math.max(0,A)),e=(table(BOWL,B_)-hA)/(B_-A),h=hA+e*(Q_-A)+.05,l=Math.hypot(1,e);put(X,h,Z,-u*e/l,1/l,-w*e/l,0)}else if(q>5.1)put(X,ground.foot(X,Z),Z,0,1,0,0);
       if(q>2.6&&q<6.4){put(dish.x+u*4.3,2.56,dish.z+w*4.3,0,1,0,.1);const e=dish.x+u*5.2,f=dish.z+w*5.2;if(rim(e,f)>.3)put(e,ground.foot(e,f),f,0,1,0,.1)}}
-    if(s<4.5){for(const k of[.45,1.1,1.9]){const g=Math.max(0,s+k);let X=x-a*g,Z=z-b*g;const c=X-hole.x,d=Z-hole.z,l=Math.hypot(c,d)||1,o=hole.r+.45;if(l<o){X=hole.x+c/l*o;Z=hole.z+d/l*o}put(X,TOP,Z,0,1,0,0);if(s<-.5)break}
+    if(s<4.5){for(const k of[.2,1.1,1.9]){const g=Math.max(0,s+k);let X=x-a*g,Z=z-b*g;const c=X-hole.x,d=Z-hole.z,l=Math.hypot(c,d)||1,o=hole.r+.45;if(l<o){X=hole.x+c/l*o;Z=hole.z+d/l*o}put(X,TOP,Z,0,1,0,0);if(s<-.5)break}
       if(climb&&s>-1.5)for(const Y of[2,2.6,3.2,3.9])put(x-a*(s+.56+(6-Y)*.17),Y,z-b*(s+.56+(6-Y)*.17),a*.985,-.17,b*.985,.45)}}
   let best=1e9,k=0;cand.forEach((c,i)=>{const e=Math.hypot(c[0]-x,c[1]-y,c[2]-z)+c[6]+(J?6*Math.max(0,Math.hypot(c[0]+c[3]*.4-J.x,c[1]+c[4]*.4-J.y,c[2]+c[5]*.4-J.z)-reach):0)+(m!==2&&m!==4&&farC(c[0],c[2])<.7?3*(.7-farC(c[0],c[2])):0);if(e<best){best=e;k=i}});
   const c=cand[k];n.set(c[3],c[4],c[5]);return I.set(c[0],c[1],c[2])};
@@ -67,6 +67,12 @@ model.updateMatrixWorld(true);const B={},order=[];let lids=[],folds=null;const f
 model.traverse(o=>{if(o.isBone){const p=V().setFromMatrixPosition(o.matrixWorld).multiplyScalar(100);B[o.name]={o,J:p,W:o.getWorldQuaternion(Q()),q:Q(),p:V(),up:o.parent.isBone?B[o.parent.name]:null,at:o.position.clone()};order.push(B[o.name])}
   if(o.morphTargetDictionary){if('closed'in o.morphTargetDictionary)lids.push(o);else if('folds'in o.morphTargetDictionary)folds=o}
   if(o.isMesh&&o.material.name==='skin'){o.material.customProgramCacheKey=()=>'skin';o.material.onBeforeCompile=s=>{s.uniforms.fold=fold;s.vertexShader='attribute vec2 uv2;varying float vCrease;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvCrease=uv2.x;');s.fragmentShader='uniform float fold;varying float vCrease;\n'+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=1.-fold*vCrease*vec3(.42,.52,.56);')}}});
+// how thick the tail is along each bone and how far each toe reaches, taken from the skin itself
+const fat=[],toeTip={};model.traverse(o=>{if(!o.isSkinnedMesh||o.material.name!=='skin')return;const g=o.geometry.attributes,p=V(),nm=o.skeleton.bones.map(b=>b.name),far_={},rs=[...Array(8)].map(()=>[]);
+  for(let i=0;i<g.position.count;i+=2){let k=0;for(let j=1;j<4;j++)if(g.skinWeight.array[i*4+j]>g.skinWeight.array[i*4+k])k=j;const n=nm[g.skinIndex.array[i*4+k]];if(!/^tail|_toe/.test(n))continue;p.fromBufferAttribute(g.position,i).applyMatrix4(o.matrixWorld).multiplyScalar(100);
+    if(n[0]==='t'){const b=+n[4],A=B[n].J,E=B['tail'+(b+1)]?B['tail'+(b+1)].J:V(A.x-1.15,A.y-.12,A.z-.55),d=V().subVectors(E,A),f=clamp(p.clone().sub(A).dot(d)/d.lengthSq(),0,1);rs[b-1].push(p.distanceTo(d.multiplyScalar(f).add(A)))}
+    else{const d=p.distanceTo(B[n].J);if(d>(far_[n]||0)){far_[n]=d;toeTip[n]=p.clone().sub(B[n].J)}}}
+  rs.forEach((a,i)=>{a.sort((x,y)=>x-y);fat[i]=a[a.length*.93|0]})});
 const root=B.hips.o.parent,rootInv=root.matrixWorld.clone().invert();
 const limb=(n,J,fan,side,fore,ph)=>{J=J.map(a=>V(...a));const f=V(Math.cos(fan*rad),0,-side*Math.sin(fan*rad)),a=V().subVectors(J[1],J[0]),b=V().subVectors(J[2],J[1]);
   return{n,side,fore,ph,fan:fan*rad*side,J,ax:V().crossVectors(UP,f).normalize(),la:a.length(),lb:b.length(),F0:frame(a,V().crossVectors(a,b)).invert(),heel:V().subVectors(J[2],J[3]),up:B[n+'_upper'],lo:B[n+'_lower'],ft:B[n+'_foot'],toes:[1,2,3,4,5].map(k=>B[n+'_toe'+k]),pos:V(),yaw:0,from:V(),yaw0:0,to:V(),q:1,p:0,lift:0,curl:0}};
@@ -104,7 +110,7 @@ function*plan(x,z,a,layer,goalFn,h,{wild=1}={}){const L=.9,heap=[],best=new Map(
     if(layer===4&&rh>4.2&&rh<10.8&&!(rh>9.1&&inHide(hx,hz)>7.6)){e+=Math.max(0,.86-Math.abs(c*(X-hide.x)+s*(Z-hide.z))/rh)*2+Math.max(0,.8-doorway(X,Z))*2}return e};
   push({x,z,a,g:0,f:h(x,z),k:0,e:amiss(x,z,a),up:null});let n,c=0;while(heap.length&&c++<60000){if(c%1500===0)yield wait(0);n=pop();const id=key(n.x,n.z,n.a);if(best.get(id)<=n.g)continue;best.set(id,n.g);if(n.up&&n.e<.02&&goalFn(n.x,n.z,n.a)){const o=[];for(;n.up;n=n.up)o.push([n.x,n.z]);return o.reverse()}
     const tight=layer===2||inHide(n.x,n.z)<9;for(const k of layer===2?[0,-.22,.22,-.5,.5]:tight?[0,-.17,.17,-.37,.37]:[0,-.13,.13,-.27,.27]){const m=n.a+k*L/2,X=n.x+Math.cos(m)*L,Z=n.z-Math.sin(m)*L,A=n.a+k*L,e=amiss(X,Z,A);if(e>.02&&e>=n.e+.015)continue;
-      const g=n.g+L*(whim(X,Z)+Math.abs(k)*.7+Math.abs(k-n.k)*.6)+e;push({x:X,z:Z,a:A,g,f:g+1.9*h(X,Z),k,e,up:n})}}return null}
+      const g=n.g+L*(whim(X,Z)+Math.abs(k)*.7+Math.abs(k-n.k)*.6)+e+(layer===2?0:5*Math.max(0,3.4-atHole(X,Z)));push({x:X,z:Z,a:A,g,f:g+1.9*h(X,Z),k,e,up:n})}}return null}
 
 // ---- what the body is doing, each eased towards its aim
 const zero=()=>({low:0,alert:0,lid:0,gape:0,yaw:0,pitch:0,nose:0,wag:0,bow:0,dig:0}),aim=zero(),now=zero(),vel=zero();let mood=1,spirit=.8;
@@ -117,7 +123,7 @@ const pC=V(),chance=p=>Math.random()<p,wait=t=>dt=>(t-=dt)<=0,arrive=()=>()=>Mat
 const dir2=a=>[Math.cos(a),-Math.sin(a)],gaze=(y,p=0)=>{look=99;aim.yaw=y*rad;aim.pitch=p*rad},free=(r=45)=>{look=0;range=r};
 const level=()=>{let a=9e9,b=-9e9;for(let u=0;u<13;u+=2){const y=pt(S-u,pC).y;a=Math.min(a,y);b=Math.max(b,y)}return b-a<.45};
 const inside=()=>mode(S)===2,denned=()=>{pt(S,pC);return mode(S)!==4&& inHide(pC.x,pC.z)<6};let tired=.1;
-const PLACES={floor:[5,0,(x,z)=>far(x,z)>3&&rim(x,z)>3.6&&inBowl(x,z)>5.6&&inHide(x,z)>9],dish:[1.7,0,(x,z)=>inBowl(x,z)<4.2],lid:[2.2,0,(x,z)=>rim(x,z)<-3.1&&atHole(x,z)>2.6],damp:[1.1,2,(x,z)=>roomIn(x,z)>2.1],dome:[2,4,(x,z)=>inHide(x,z)<2.8],den:[1.3,0,(x,z)=>inHide(x,z)<3.2&&far(x,z)>1.7]};
+const PLACES={floor:[5,0,(x,z)=>far(x,z)>3&&rim(x,z)>3.6&&inBowl(x,z)>5.6&&inHide(x,z)>9],dish:[1.7,0,(x,z)=>inBowl(x,z)<4.2],lid:[2.2,0,(x,z)=>rim(x,z)<-3.1&&atHole(x,z)>4],damp:[1.1,2,(x,z)=>roomIn(x,z)>2.1],dome:[2,4,(x,z)=>inHide(x,z)<2.8],den:[1.3,0,(x,z)=>inHide(x,z)<3.2&&far(x,z)>1.7]};
 const choose=()=>{const need=tired>.75,W=Object.entries(PLACES).map(([k,[w]])=>[k,w*(need&&(k==='den'||k==='damp')?4:1)]);let q=Math.random()*W.reduce((a,b)=>a+b[1],0),i=0;while((q-=W[i][1])>0)i++;const kind=me.want||W[i][0];me.want=null;const [,layer,ok]=PLACES[kind];
   for(let n=0;n<400;n++){const x=rnd(-17,17),z=rnd(-12,12);pt(S,pC);if(ok(x,z)&&(Math.hypot(x-pC.x,z-pC.z)>5||n>300))return{kind,layer,x,z}}return null};
 const near=(x,z,q=1.1)=>[(X,Z)=>Math.hypot(X-x,Z-z)<q,(X,Z)=>Math.max(0,Math.hypot(X-x,Z-z)-q)];
@@ -139,10 +145,11 @@ function*rest(){doing='rest';aim.alert=0;yield wait(rnd(.3,1.4));aim.low=1;range
 // along a way in fits and starts; it may think better of it half-way
 function*follow(p,laid,pause){cut();add(p,laid);const e=end(),from=S;doing='walk';while(S<e-.05){const flat_=level(),q=Math.random();aim.wag=0;aim.low=0;let n=S+rnd(2,16);
     if(q<.16&&flat_){aim.low=rnd(.25,.5);cruise=rnd(1.2,2.4);n=S+rnd(1.5,5);aim.wag=chance(.5)?rnd(.4,1):0;range=6;aim.alert=0}else if(q<.27&&flat_){cruise=rnd(10,15);aim.alert=.1}else{cruise=rnd(3.2,8)*(.7+.35*mood);aim.alert=rnd(0,.5);range=rnd(20,50)}
-    if(e-n<2.5)n=e;if(pause&&S<from+pause-.3&&n>from+pause){n=from+pause}goal=n;yield arrive();tired=Math.min(1,tired+.03);aim.wag=0;if(pause&&Math.abs(n-from-pause)<.1){pause=0;doing='peek';free(50);yield wait(rnd(1,5));doing='walk';continue}
+    if(e-n<2.5)n=e;for(let q=0;q<40&&n<e&&astride(n);q++)n=Math.min(e,n+.4);if(pause&&S<from+pause-.3&&n>from+pause){n=from+pause}goal=n;yield arrive();tired=Math.min(1,tired+.03);aim.wag=0;if(pause&&Math.abs(n-from-pause)<.1){pause=0;doing='peek';free(50);yield wait(rnd(1,5));doing='walk';continue}
     if(goal<e-.05&&chance(.7)){if(level()||(mode(S)===4&&inHide(pt(S,pC).x,pC.z)<4))yield*act();else if(!crossing())yield wait(rnd(.1,.9));if(!pause&&chance(.12)&&level()&&!laid)return}}aim.low=0}
 // over the edge of the opening and down, or up and out: heights along the way, by distance from its middle
 const through=down=>a=>{let c=0,b=1e9;a.forEach(([x,z],i)=>{const d=atHole(x,z);if(d<b&&(b>.9||d<b)){b=d;c=i}});return a.map(([x,z],i)=>{const t=(i-c)*DS*(down?1:-1),y=bed.body(x,z);return t>2.8?[x,z,y,2]:[x,z,Math.min(under(x,z),table([[-4,TOP],[-2.7,6.45],[-1.5,5.5],[-.2,3.9],[1,3.05],[2.8,y]],t)),t>.2?2:0]})};
+const astride=s=>{for(let u=0;u<9;u+=1){pt(s-u,pC);if(mode(s-u)!==2&&atHole(pC.x,pC.z)<2.9)return true}return false};
 const clearBack=s=>{if(s-22<base||mode(s)!==mode(s-.6))return false;return true};
 let ways=null;// the headings from which there is room to turn round inside
 function*travel(to){const from=[0,2,4,7,10,14,18];
@@ -167,7 +174,7 @@ const days=life();let step=null;
 const tilt=x=>x>0?x*ss(.45,1.1,x):x;
 // part of it is in the opening
 const crossing=()=>{const m=mode(S+6)===2;for(let s=-3;s<6;s++)if((mode(S+s)===2)!==m)return true;return false};
-const steep=()=>{for(let s=-9;s<=3;s+=3)if(Math.abs(slope(S+s))>.22)return true;return mode(S)===2||mode(S-9)===2};
+const steep=()=>{for(let s=-9;s<=3;s+=3)if(Math.abs(slope(S+s))>.22)return true;return mode(S)===2||mode(S-9)===2||mode(S-14)===2};
 const reaching=()=>{let n=0;for(const L of legs)if(L.q<1&&L.rough||L.gap>.05)n++;return n>2?.25:n>1?.6:1};
 // ---- one moment
 const STAY=.64,tmp=V(),tA=V(),tB=V();
@@ -177,20 +184,21 @@ const seat=(s,y,b,o)=>{pt(s,o);o.y+=y+b;return o};
 const chord=(b,A,E,a,e,extra=0)=>{// turn bone b so that its rest line A-E lies along a-e
   const rx=E.x-A.x,rz=E.z-A.z,rh=Math.hypot(rx,rz),h=Math.hypot(e.x-a.x,e.z-a.z)||1e-6,d=Math.atan2(e.y-a.y,h)-Math.atan2(E.y-A.y,rh);tmp.set(rx,0,rz).normalize().cross(UP);b.q.setFromAxisAngle(UP,wrap(yawOf(e.x-a.x,e.z-a.z)-yawOf(rx,rz))+extra).multiply(turn(tmp,d))};
 // the next bone goes on from the last one: no twist however steep it hangs, and no kinks
+const tq2=Q(),dm4=L=>mode(L.fore?S+.5:body[3].s)===4;for(const L of legs)L.toes.forEach((b,j)=>{b.reach=toeTip[L.n+'_toe'+(j+1)]||V(.8,0,0);b.len=b.reach.length()});
 const tq=Q(),bendOn=(q,A,E,a,e,most)=>{const from=V().subVectors(E,A).normalize().applyQuaternion(q),to=V().subVectors(e,a).normalize(),k=from.angleTo(to),b=Q().setFromUnitVectors(from,to);if(k>most)b.slerp(Q(),1-most/k);q.premultiply(b)};
 const backBy=(s,p,l)=>{let u=s-l;for(let i=0;i<4;i++){pt(u,pA);u+=Math.hypot(pA.x-p.x,pA.y-p.y,pA.z-p.z)-l}return u};
 // the shoulders or the hips as they will be when the neck is at s: feet are set for that, so the outer foot of a turn steps further round
 const SL=[0,1,2,3].map(i=>i&&Math.hypot(spine[i].J.x-spine[i-1].J.x,spine[i].J.z-spine[i-1].J.z)),gw=[V(),V(),V(),V()],ZZ=V(0,0,1),XX=V(1,0,0);
 const girdle=(s,fore,G)=>{pt(s,gw[0]);let u=s;for(let i=1;i<(fore?2:4);i++){u=backBy(u,gw[i-1],SL[i]);pt(u,gw[i])}const a=fore?gw[1]:gw[3],b=fore?gw[0]:gw[2],h=Math.hypot(b.x-a.x,b.z-a.z);
   G.a=yawOf(b.x-a.x,b.z-a.z);G.up=Math.atan2(b.y-a.y,h);G.q.setFromAxisAngle(UP,G.a).multiply(turn(ZZ,G.up));G.p.copy(fore?b:a);G.p.y+=fore?2.15:1.75;G.m=mode(fore?s+.5:u);return G};
-const newG=()=>({q:Q(),p:V(),a:0,up:0,m:0}),G1=newG(),G2=newG(),nn0=V(),OFF=(L,w)=>L.fore?V(.44,-1.98,-L.side*2.3*w):V(.55,-1.58,-L.side*2.4*w);
-const home=(L,s,o,n)=>{const G=girdle(s,L.fore,G1);let yaw;for(const w of[1,.88,.76,.64,.52]){o.copy(OFF(L,w)).applyQuaternion(G.q).add(G.p);o.y+=.17;toe.set(1,0,0).applyQuaternion(G.q);const J=V(L.fore?-.21:-.2,L.fore?-.35:-.17,-L.side*(L.fore?.62:.5)).applyQuaternion(G.q).add(G.p);hold(o,G.m,n,J,(L.la+L.lb)*.93,Math.abs(G.up)>.2);yaw=G.a+L.side*(L.fore?30:36)*rad*w;if(G.m||(far(o.x,o.z)>.75&&far(o.x+Math.cos(yaw)*.8,o.z-Math.sin(yaw)*.8)>.3))break}
+const newG=()=>({q:Q(),p:V(),a:0,up:0,m:0}),G1=newG(),G2=newG(),nn0=V(),OFF=(L,w)=>L.fore?V(.44,-1.98,-L.side*2.3*w):V(.55,-1.58,-L.side*2.2*w);
+const home=(L,s,o,n)=>{const G=girdle(s,L.fore,G1);let yaw;for(const w of[1,.88,.76,.64,.52]){o.copy(OFF(L,w)).applyQuaternion(G.q).add(G.p);o.y+=.17;toe.set(1,0,0).applyQuaternion(G.q);const J=V(L.fore?-.21:-.2,L.fore?-.35:-.17,-L.side*(L.fore?.62:.5)).applyQuaternion(G.q).add(G.p);hold(o,G.m,n,J,(L.la+L.lb)*.84,Math.abs(G.up)>.2);yaw=G.a+L.side*(L.fore?30:36)*rad*w;if(G.m||(far(o.x,o.z)>.75&&far(o.x+Math.cos(yaw)*.8,o.z-Math.sin(yaw)*.8)>.3))break}
   const F=ry((n.y<.5?yawOf(-n.x,-n.z)*(G.up<0?0:1)+(G.up<0?yawOf(n.x,n.z):0)+L.side*20*rad:yaw)-L.fan).premultiply(Q().setFromUnitVectors(UP,n));o.addScaledVector(n,.17);return F};
-const nA2=V();for(const L of legs){L.sh_=V();L.n0=V(0,1,0);L.n1=V(0,1,0);L.F=home(L,0,L.pos,L.n1);L.Fa=L.F.clone()}
+const nA2=V(),nA3=V();for(const L of legs){L.sh_=V();L.n0=V(0,1,0);L.n1=V(0,1,0);L.F=home(L,0,L.pos,L.n1);L.Fa=L.F.clone()}
 const place=b=>b.p.copy(b.J).sub(b.up.J).applyQuaternion(b.up.q).add(b.up.p);
 // gives way like something soft: no starts, no stops
 const yield3=(o,to,w,dt)=>{const u=o.u||(o.u=V());u.x+=((to.x-o.x)*w*w-2*w*u.x)*dt;u.y+=((to.y-o.y)*w*w-2*w*u.y)*dt;u.z+=((to.z-o.z)*w*w-2*w*u.z)*dt;return o.addScaledVector(u,dt)};
-const tmp2=V(),TT=[...Array(8)].map(()=>V()),TV=[...Array(8)].map(()=>V()),TM=[],TS=[],TL=[...Array(8)].map((_,i)=>tail[i].J.distanceTo(i<7?tail[i+1].J:tip)),TR=[1.1,1.06,.98,.92,.84,.7,.52,.38],TY=[...Array(8)].map((_,i)=>(i<7?tail[i+1].J:tip).y+.08);
+const tmp2=V(),TT=[...Array(8)].map(()=>V()),TV=[...Array(8)].map(()=>V()),TM=[],TN=[],tl=(i,g)=>TN[i]&&g.y<6&&rim(g.x,g.z)<-.7?2:TM[i],TS=[],TL=[...Array(8)].map((_,i)=>tail[i].J.distanceTo(i<7?tail[i+1].J:tip)),TR=fat.map(x=>x+.03),TY=[...Array(8)].map((_,i)=>(i<7?tail[i+1].J:tip).y+.08);
 const tdir=[],joints=[...Array(9)].map(()=>V()),body=[V(),V(),V(),V()],line=[V(),V(),V(),V()],raw=[V(),V(),V(),V()],off_=[],nose_={y:0,p:0,v:0,w:0};
 const update=dt=>{dt=clamp(dt,0,.05);time+=dt;
   if(!step||step(dt)){step=days.next().value}
@@ -208,7 +216,7 @@ const update=dt=>{dt=clamp(dt,0,.05);time+=dt;
   const w=TAU*phase,c=ph=>Math.cos(w-TAU*ph),low=clamp(now.low,0,1),al=now.alert,step_=(.10+.05*Math.cos(2*w))*move;let s=S;
   body.forEach((p,i)=>{if(i)s=backBy(s,line[i-1],SL[i]);pt(s,line[i]);seat(s,spine[i].J.y,step_-LOW[i]*low+al*[.55,.36,.1,-.05][i]+now.bow*BOW[i],p);raw[i].copy(p);p.s=s});
   // nothing goes through the body: it is moved off whatever it would sink into
-  for(let k=0;k<4;k++)for(let i=0;i<3;i++)for(const f of[0,.34,.67,1]){if(f===1&&i<2)continue;const a=body[i],b=body[i+1],m=mode(a.s+(b.s-a.s)*f),x=a.x+(b.x-a.x)*f,y=a.y+(b.y-a.y)*f,z=a.z+(b.z-a.z)*f,q=solid(x,y,z,m);if(q>1.5)continue;const n=grad(x,y,z,m),need=n.y>.35?1.16-.12*low:n.y<-.35?1.42:1.3,p=need-q;if(p>0){const w=p*.8;a.addScaledVector(n,w*(1-f));b.addScaledVector(n,w*f)}}
+  for(let k=0;k<4;k++)for(let i=0;i<3;i++)for(const f of[0,.34,.67,1]){if(f===1&&i<2)continue;const a=body[i],b=body[i+1],m=mode(a.s+(b.s-a.s)*f),x=a.x+(b.x-a.x)*f,y=a.y+(b.y-a.y)*f,z=a.z+(b.z-a.z)*f,q=solid(x,y,z,m);if(q>1.5)continue;const n=grad(x,y,z,m),need=n.y>.35?(m===4?1.44:1.16-.12*low):n.y<-.35?1.42:1.3,p=need-q;if(p>0){const w=p*.8;a.addScaledVector(n,w*(1-f));b.addScaledVector(n,w*f)}}
   body.forEach((p,i)=>{const d=tmp.copy(p).sub(raw[i]);if(!off_[i])off_[i]=d.clone();yield3(off_[i],d,13,dt);p.copy(raw[i]).add(off_[i])});
   const roll=(b,a)=>b.q.multiply(turn(XX,-a*rad*move*(1-.5*low)*(back?.6:1)));const sway=move*rad*clamp((room(body[2].x,body[2].z,mode(body[2].s))-1.6)/1.2,.35,1)*(back?.6:1),yh=-12.5*c(0)*sway,yc=-10.5*c(.42)*sway;
   chord(B.hips,B.hips.J,B.spine.J,body[3],body[2],yh);chord(B.spine,B.spine.J,B.chest.J,body[2],body[1],(yh+yc)/2);chord(B.chest,B.chest.J,B.neck.J,body[1],body[0],yc);
@@ -226,13 +234,14 @@ const update=dt=>{dt=clamp(dt,0,.05);time+=dt;
   B.jaw.q.copy(B.head.q).multiply(turn(Z,-49*rad*gape));B.throat.q.copy(B.head.q);B.gular.q.copy(B.jaw.q);B.breath.q.copy(B.spine.q);
   // tail: where it would lie along the way with the wave of the walk in it, bent evenly, clear of things; each part then swings after the one before
   {place(tail[0]);let ts=body[3].s-.8;pt(ts,pC);joints[0].copy(tail[0].p);const n=8,len=TL;
-    for(let i=0;i<n;i++){const e=joints[i+1],E=i<7?tail[i+1].J:tip,a=joints[i];ts=backBy(ts,nA2.copy(pC),len[i]);seat(ts,E.y,.03-TLOW[i]*low,e);TM[i]=mode(ts);pt(ts,pC);const space=clamp((room(e.x,e.z,TM[i])-1.1)/1.8,.12,1);
+    for(let i=0;i<n;i++){const e=joints[i+1],E=i<7?tail[i+1].J:tip,a=joints[i];ts=backBy(ts,nA2.copy(pC),len[i]);seat(ts,E.y,.03-TLOW[i]*low,e);const in_=TM[i]===2||TN[i],jt=tail[i].p;TM[i]=mode(ts);TN[i]=TM[i]===0&&(in_&&jt.y<5.9&&rim(jt.x,jt.z)<-.7||[2,5,8,11,-3].some(d=>mode(ts+d)===2));pt(ts,pC);const space=clamp((room(e.x,e.z,TM[i])-1.1)/1.8,.12,1);
       const amp=((10+2*i)*move*Math.cos(w-.42*(i+1))+(1-move)*(1-low*.7)*1.3*i*Math.sin(time*.9-.45*i)+now.wag*2.6*i**1.25*Math.sin(time*6.2-.6*i))*rad*space;TT[i].subVectors(e,a).normalize().applyAxisAngle(UP,-amp);e.copy(a).addScaledVector(TT[i],len[i])}
     for(let k=0;k<5;k++){if(k<4)for(let i=n-1;i>0;i--){tmp.copy(TT[i-1]);if(i<n-1)tmp.add(TT[i+1]).multiplyScalar(.5);else tmp.multiplyScalar(2).sub(TT[i-2]);TT[i].lerp(tmp,.25).normalize()}
-      for(let i=0;i<n;i++){const a=joints[i],e=joints[i+1];e.copy(a).addScaledVector(TT[i],len[i]);for(const f of[1,.5]){const g=tmp.copy(a).lerp(e,f),th=TM[i]===2&&g.y<5.6?0:1,rr=f<1?(TR[i]+(TR[i-1]||TR[0]))/2:TR[i],ry_=f<1?(TY[i]+(TY[i-1]||1.6))/2:TY[i],q=solid(g.x,g.y,g.z,TM[i],th);if(q<rr){const n=grad(g.x,g.y,g.z,TM[i],th),d=(n.y>.7?Math.min(rr,ry_):rr)-q;if(d>0)e.addScaledVector(n,Math.min(d,.5)/f*.8)}}TT[i].subVectors(e,a).normalize()}}
+      for(let i=0;i<n;i++){const a=joints[i],e=joints[i+1];e.copy(a).addScaledVector(TT[i],len[i]);for(const f of[1,.66,.33]){const g=tmp.copy(a).lerp(e,f),tm=tl(i,g),th=tm===2&&g.y<5.6?0:1,rr=TR[i],ry_=f<1?(TY[i]+(TY[i-1]||1.6))/2:TY[i],q=solid(g.x,g.y,g.z,tm,th);if(q<rr){const n=grad(g.x,g.y,g.z,tm,th),d=(n.y>.7?Math.min(rr,ry_):rr)-q;if(d>0)e.addScaledVector(n,Math.min(d,.5)/f*.8)}}TT[i].subVectors(e,a).normalize()}}
     tq.copy(B.hips.q);for(let i=0;i<n;i++){const A=tail[i].J,E=i<7?tail[i+1].J:tip,W_=18-.9*i,u=TV[i];if(!tdir[i]){tdir[i]=TT[i].clone();TS[i]=TT[i].clone()}TS[i].lerp(TT[i],1-Math.exp(-dt*16)).normalize();const D=tdir[i];u.addScaledVector(tmp.subVectors(TS[i],D),W_*W_*dt).multiplyScalar(1/(1+1.8*W_*dt));D.addScaledVector(u,dt).normalize();u.addScaledVector(D,-u.dot(D));u.clampLength(0,5);{const k=D.angleTo(TS[i]);if(k>.35)D.lerp(TS[i],(1-.35/k)*Math.min(1,dt*9)).normalize()}
-      place(tail[i]);{const g=tmp.copy(tail[i].p).addScaledVector(D,len[i]),R=.92*Math.min(TR[i],TY[i]),th=TM[i]===2&&g.y<5.6?0:1,q=solid(g.x,g.y,g.z,TM[i],th);if(q<R){D.multiplyScalar(len[i]).addScaledVector(grad(g.x,g.y,g.z,TM[i],th),Math.min(R-q,9*dt)).normalize()}}
-      bendOn(tq,A,E,tail[i].p,tmp2.copy(tail[i].p).add(D),i?.4-.02*i:.7);{const b=tail[i];if(!b.was)b.was=tq.clone();const k=b.was.angleTo(tq),m=5.5*dt;if(k>m)tq.copy(b.was.clone().slerp(tq,m/k));b.was.copy(tq);b.q.copy(tq)}}}
+      place(tail[i]);{const g=tmp.copy(tail[i].p).addScaledVector(D,len[i]),R=.92*Math.min(TR[i],TY[i]),tm=tl(i,g),th=tm===2&&g.y<5.6?0:1,q=solid(g.x,g.y,g.z,tm,th);if(q<R){D.multiplyScalar(len[i]).addScaledVector(grad(g.x,g.y,g.z,tm,th),Math.min(R-q,9*dt)).normalize()}}
+      bendOn(tq,A,E,tail[i].p,tmp2.copy(tail[i].p).add(D),i?.4-.02*i:.7);{const b=tail[i];if(!b.was)b.was=tq.clone();const k=b.was.angleTo(tq),m=5.5*dt;if(k>m)tq.copy(b.was.clone().slerp(tq,m/k));
+        let left=8*dt;for(let n=0;n<4&&left>0;n++)for(const f of[1,.5]){const w=V().subVectors(E,A).applyQuaternion(tq).multiplyScalar(f),g=tmp.copy(b.p).add(w),tm=tl(i,g),th=tm===2&&g.y<5.6?0:1,q=solid(g.x,g.y,g.z,tm,th),nr=grad(g.x,g.y,g.z,tm,th),R=nr.y>.7?Math.min(TR[i],TY[i]+(1-f)*.15):TR[i];if(q<R){const to=w.clone().addScaledVector(nr,R-q),an=w.angleTo(to);if(an<1e-4)continue;const c=Math.min(1,left/an);left-=an*c;tq.premultiply(Q().slerp(Q().setFromUnitVectors(w.normalize(),to.normalize()),c))}}{const k=b.was.angleTo(tq),m=5.8*dt;if(k>m)tq.copy(b.was.clone().slerp(tq,m/k))}b.was.copy(tq);b.q.copy(tq)}}}
   // feet: planted until the body has passed over them, then lifted clear and set down ahead of where the body will be
   for(const L of legs){const g=B[L.fore?'chest':'hips'],hip=L.up.p.copy(L.J[0]).sub(g.J).applyQuaternion(g.q).add(g.p),p=(phase-L.ph+2)%1,D=back?-1:1;
     if(L.fore&&now.dig>.4){// scraping: one hand, then the other
@@ -241,18 +250,21 @@ const update=dt=>{dt=clamp(dt,0,.05);time+=dt;
       // the inner foot of a turn has hardly anywhere to go: it stays down and turns under the body until a real step is due
       if(go&&twist<.6&&x>-hh-.3&&L.gap<.002){home(L,S+D*Math.max(half,.75),nA2,nn0);if(nA2.distanceTo(L.pos)<1.35)go=false}
       go=go||L.gap>.004;
-      if(!go&&(mate.q>=1||mate.q>.7)&&((sp>.3&&(x<-hh-.55||twist>.75||L.gap>.01))||(calmT>.35&&low<.3&&(L.dug||L.gap>.05||Math.abs(x)>1.4||off>1.2))))go=true;
+      if(!go&&(mate.q>=1||mate.q>.7)&&((sp>.3&&(x<-hh-.55||twist>.75||L.gap>.01))||(calmT>.35&&low<.3&&(L.dug||L.gap>.05||(home(L,S,nA2,nn0),nA2.distanceTo(L.pos)>.95)))))go=true;
       if(go){L.q=0;L.dug=false;L.from.copy(L.pos);L.Fa.copy(L.F);L.n0.copy(L.n1)}
       const pr=clamp((hh-x)/(2*hh),0,1),k=move*(back?0:ss(.62,1,pr));L.lift+=clamp(42*rad*k-L.lift,-dt*9,dt*9);L.curl*=1-Math.min(1,dt*18)}
-    if(L.q<1){const T_=(1-STAY)/Math.max(hz,1.15),m=Math.min(1,sp/2.5);const fix=L.q>0&&L.rough;L.q=Math.min(1,L.q+dt/(T_*(1+.3*clamp(L.from.distanceTo(L.to)-2,0,4)*ss(9,4,sp))));const q=L.q;if(!fix){const fresh=!L.go;if(fresh)L.go={p:V(),n:V()};const g=L.go,F1=home(L,clamp(S+D*Math.max(half,.75)*m+v*(1-q)*T_,base+30,1e9),g.p,g.n),e=fresh?1:1-Math.exp(-dt*14);L.to.lerp(g.p,e);L.n1.lerp(g.n,e).normalize();if(fresh)L.Fb=F1;else L.Fb.slerp(F1,e);L.rough=L.n1.y<.9||L.to.y-L.from.y>.7||L.from.y-L.to.y>.7||G1.m===3}
-      L.a0=G1.a;if(q>=1)L.go=null;
+    if(L.q<1){L.at=(L.at||V()).copy(L.pos);const T_=(1-STAY)/Math.max(hz,1.15),m=Math.min(1,sp/2.5);const fix=L.q>0&&L.rough;L.q=Math.min(1,L.q+dt/(T_*(1+.3*clamp(L.from.distanceTo(L.to)-2,0,4)*ss(9,4,sp))*(L.rough?1.45:1)));const q=L.q;if(!fix){const fresh=!L.go;if(fresh)L.go={p:V(),n:V()};const g=L.go,F1=home(L,clamp(S+D*Math.max(half,.75)*m+v*(1-q)*T_,base+30,1e9),g.p,g.n),e=fresh?1:1-Math.exp(-dt*14);L.to.lerp(g.p,e);L.n1.lerp(g.n,e).normalize();if(fresh)L.Fb=F1;else L.Fb.slerp(F1,e);L.rough=L.n1.y<.9||L.to.y-L.from.y>.7||L.from.y-L.to.y>.7||G1.m===3}
+      L.a0=G1.a;const go0=L.go;if(q>=1)L.go=null;
       // it does not put weight on a hold it cannot reach yet: it feels on for another
       if(q>.82&&tB.copy(L.heel).applyQuaternion(L.Fb).add(L.to).distanceTo(hip)>(L.la+L.lb)*.985+(L.fore?.3:.2)){L.q=.82;L.seek=(L.seek||0)+dt;if(L.seek>.12){L.seek=0;L.from.copy(L.pos);L.Fa.copy(L.F);L.n0.copy(L.n1);L.q=0;L.rough=false;L.go=null}}
+      L.via=null;if(L.rough&&G1.m!==4&&(L.from.y<5.9)!==(L.to.y<5.9)&&Math.max(L.from.y,L.to.y)>6.3){const up=L.from.y>L.to.y?L.from:L.to,h=atHole(up.x,up.z);L.via=nA3;if(h<4&&G1.m===2||h<3.2)nA3.set(hole.x+(up.x-hole.x)/h*.5,6.5,hole.z+(up.z-hole.z)/h*.5);else{const s=rim(up.x,up.z,nA2);nA3.set(up.x+nA2.x*(2.1-s),6.9,up.z+nA2.z*(2.1-s))}}
       const F=L.Fb,e=ss(-.12,1,q),e0=ss(-.12,1,0),k=(e-e0)/(1-e0),far_=L.from.distanceTo(L.to),u=(.2+.3*Math.min(1.3,far_)+.09*Math.min(3,far_))*Math.sin(Math.PI*q**.85)*(.6+.4*m)*(1-.3*low);
-      L.pos.lerpVectors(L.from,L.to,k).addScaledVector(nn0.copy(L.n0).add(L.n1).normalize(),u);L.F.copy(L.Fa).slerp(F,k);
+      L.vw=L.via&&q>0?Math.min(1,(L.vw||0)+dt*(q<.08?60:7)):0;if(L.vw){const b=1-k;L.via.lerp(nA2.copy(L.from).add(L.to).multiplyScalar(.5),1-L.vw);L.pos.set(0,0,0).addScaledVector(L.from,b*b).addScaledVector(L.via,2*b*k).addScaledVector(L.to,k*k)}else L.pos.lerpVectors(L.from,L.to,k);L.pos.addScaledVector(nn0.copy(L.n0).add(L.n1).normalize(),u);L.F.copy(L.Fa).slerp(F,k);
       if(!L.rough&&!G1.m)L.pos.addScaledVector(tmp.set(-Math.sin(G1.a),0,-Math.cos(G1.a)),L.side*.32*Math.min(1,far_/2)*Math.sin(Math.PI*q)**2);// it swings out and round, not straight through
       // a moving foot goes round edges, not through them
       const dm=G1.m===4;if(dm||(L.pos.x>-1&&(rim(L.pos.x,L.pos.z)<3||inBowl(L.pos.x,L.pos.z)<7))){const w=Math.sin(Math.PI*q),was=nA2.copy(L.pos);for(let i=0;i<3;i++)for(const f of[0,.7,1.3,-.6]){const g=tmp.set(f,.1,0).applyQuaternion(L.F).add(L.pos),y=g.y,m=dm?4:rim(g.x,g.z)<-1&&y<6.1?2:0,d=.6*w-solid(g.x,y,g.z,m);if(d>0)L.pos.addScaledVector(grad(g.x,y,g.z,m),Math.min(d,.6*w))}yield3(L.sh_,L.pos.sub(was),24,dt);L.pos.copy(was).addScaledVector(L.sh_,Math.min(1,w*1.5))}else{L.sh_.set(0,0,0);if(L.sh_.u)L.sh_.u.set(0,0,0)}
+      // no foot is anywhere at once
+      {const d=L.pos.distanceTo(L.at),m=(30+3*sp)*dt;if(d>m){L.pos.lerpVectors(L.at,L.pos,m/d);if(q>=1){L.q=.985;L.go=go0}}}
       const a=42*rad*move*(back?0:1)*(1-ss(0,.75,q))-12*rad*Math.sin(Math.PI*q)*q;L.lift+=clamp(a-L.lift,-dt*9,dt*9);L.curl=38*rad*Math.sin(Math.PI*Math.min(1,q*1.25))-10*rad*ss(.6,.85,q)*ss(1,.85,q)}}
     L.p=p;
     // two-bone reach, elbow back and knee forward, both out flatter as the body sinks
@@ -261,10 +273,12 @@ const update=dt=>{dt=clamp(dt,0,.05);time+=dt;
     const slide=clamp(d-most+.12,0,L.fore?.42:.3);L.slide=(L.slide||0)+(slide-(L.slide||0))*Math.min(1,dt*30);Sh.addScaledVector(u,L.slide);d=clamp(wr.distanceTo(Sh),Math.abs(L.la-L.lb)+.05,most);
     const ca=(L.la**2+d*d-L.lb**2)/(2*L.la*d),ga=L.fore?a0:yawOf(body[2].x-body[3].x,body[2].z-body[3].z),pl=(L.fore?V(-.75,.75-.5*low,-.65*L.side):V(.8,.5-.25*low,-.75*L.side)).applyQuaternion(Q().setFromAxisAngle(UP,ga).multiply(turn(ZZ,L.fore?slope(S-1):slope(body[3].s))));pl.addScaledVector(u,-pl.dot(u)).normalize();
     // the elbow lifts clear of an edge it would lie in
-    const on4=mode(L.fore?S:body[3].s)===4;if(on4||(Sh.x>0&&(crossing()||rim(Sh.x,Sh.z)<3))){const hgt=L.la*Math.sqrt(Math.max(0,1-ca*ca));for(let k=0;k<3;k++)for(const f of[1,.6,1.45]){const g=tmp.copy(Sh).addScaledVector(u,L.la*ca).addScaledVector(pl,hgt);if(f<1)g.lerp(Sh,1-f);else if(f>1)g.lerp(wr,f-1);const y=g.y,m=on4?4:rim(g.x,g.z)<-1&&y<6.1&&mode(S)===2?2:0,q=.55-solid(g.x,y,g.z,m,1);if(q>0){pl.addScaledVector(grad(g.x,y,g.z,m,1),q*.5);pl.addScaledVector(u,-pl.dot(u)).normalize()}}}
-    if(L.bd){L.bd.addScaledVector(u,-L.bd.dot(u)).normalize();const g=Math.atan2(V().crossVectors(L.bd,pl).dot(u),L.bd.dot(pl));pl.copy(L.bd.applyAxisAngle(u,clamp(g*Math.min(1,dt*18),-dt*7,dt*7)))}else L.bd=pl.clone();
+    const on4=mode(L.fore?S:body[3].s)===4;if(on4||(Sh.x>0&&(crossing()||rim(Sh.x,Sh.z)<3))){const hgt=L.la*Math.sqrt(Math.max(0,1-ca*ca));for(let k=0;k<3;k++)for(const f of[1,.6,1.5]){const g=tmp.copy(Sh).addScaledVector(u,L.la*ca).addScaledVector(pl,hgt);if(f<1)g.lerp(Sh,1-f);else if(f>1)g.lerp(wr,f-1);const y=g.y,m=on4?4:rim(g.x,g.z)<-1&&y<6.1&&mode(S)===2?2:0,q=.62-solid(g.x,y,g.z,m,1);if(q>0){pl.addScaledVector(grad(g.x,y,g.z,m,1),q*.5);pl.addScaledVector(u,-pl.dot(u)).normalize()}}}
+    {const hgt=L.la*Math.sqrt(Math.max(0,1-ca*ca)),ux=V(0,1,0).applyQuaternion(g.q);for(let k=0;k<6;k++){const over=tmp.copy(u).multiplyScalar(L.la*ca).addScaledVector(pl,hgt).dot(ux)-(L.fore?.1:.12);if(over<=0||hgt<.2)break;pl.addScaledVector(ux,-over/hgt).addScaledVector(tB.set(L.fore?-.2:.35,0,-L.side).applyQuaternion(g.q),.12);pl.addScaledVector(u,-pl.dot(u)).normalize()}}
+    if(L.bd){L.bd.addScaledVector(u,-L.bd.dot(u)).normalize();const g=Math.atan2(V().crossVectors(L.bd,pl).dot(u),L.bd.dot(pl));pl.copy(L.bd.applyAxisAngle(u,clamp(g*Math.min(1,dt*14),-dt*4.5,dt*4.5)))}else L.bd=pl.clone();
     const el=V().copy(Sh).addScaledVector(u,L.la*ca).addScaledVector(pl,L.la*Math.sqrt(Math.max(0,1-ca*ca))),wq=V().copy(Sh).addScaledVector(u,d),a=V().subVectors(el,Sh),b=V().subVectors(wq,el),nn=V().crossVectors(a,b);L.gap=wq.distanceTo(wr);L.sh=Sh;
-    L.up.q.copy(frame(a,nn)).multiply(L.F0);L.lo.q.copy(frame(b,nn)).multiply(L.F1||(L.F1=frame(V().subVectors(L.J[2],L.J[1]),V().crossVectors(V().subVectors(L.J[1],L.J[0]),V().subVectors(L.J[2],L.J[1]))).invert()));L.ft.q.copy(F).multiply(turn(L.ax,L.lift));L.toes.forEach((t,j)=>t.q.copy(F).multiply(turn(L.ax,L.curl*(.78+.11*j))))}
+    L.up.q.copy(frame(a,nn)).multiply(L.F0);L.lo.q.copy(frame(b,nn)).multiply(L.F1||(L.F1=frame(V().subVectors(L.J[2],L.J[1]),V().crossVectors(V().subVectors(L.J[1],L.J[0]),V().subVectors(L.J[2],L.J[1]))).invert()));L.ft.q.copy(F).multiply(turn(L.ax,L.lift));const ft=L.ft.q,lm=G2.m===4||dm4(L)?4:mode(L.fore?S:body[3].s)===2&&L.pos.y<5.8?2:0,fp=wq.clone(),fu=tA.set(0,1,0).applyQuaternion(F).clone();L.toes.forEach((t,j)=>{const b=t,base=L.curl*(.78+.11*j),at=V().subVectors(b.J,L.J[2]).applyQuaternion(ft).add(fp);b.off=b.off||0;let a=b.off*.8;for(let n=0;n<4;n++){const g=tmp.copy(b.reach).applyQuaternion(tq2.copy(F).multiply(turn(L.ax,base+a))),len=b.len;let need=0;for(const f of[1,.6]){const x=at.x+g.x*f,y=at.y+g.y*f,z=at.z+g.z*f,d=.13-solid(x,y,z,lm);if(d>0&&d<1.2){const s=grad(x,y,z,lm).dot(fu);if(s>.15)need=Math.max(need,d/(len*f))}}if(!need)break;a-=need}
+      a=clamp(a,-1.2,0);b.off+=clamp(a-b.off,-12*dt,5*dt);b.q.copy(F).multiply(turn(L.ax,base+b.off))})}
   // into the bones
   breath+=dt*(aim.lid>.9?.38:.62);const swell=1+.035*(.5-.5*Math.cos(TAU*breath));B.breath.o.scale.set(swell,1,swell);
   for(const b of order){b.o.quaternion.copy(b.q).multiply(b.W);if(b.up)b.o.quaternion.premultiply(Q().copy(b.up.q).multiply(b.up.W).invert())}
@@ -273,5 +287,5 @@ const update=dt=>{dt=clamp(dt,0,.05);time+=dt;
   for(const n of['throat','gular']){const b=B[n];b.o.position.copy(b.at);if(gape>0)b.o.position.add(V(0,-.0074*gape,0).applyQuaternion(B.head.q).applyQuaternion(Q().copy(b.up.q).multiply(b.up.W).invert()))}
   if(folds)folds.morphTargetInfluences[folds.morphTargetDictionary.folds]=fold.value=gape;
   me.pos.copy(B.spine.p).lerp(B.neck.p,.45).multiplyScalar(.01);me.moving=sp>.1||legs.some(L=>L.q<1);me.doing=doing};
-const me={want:null,log:null,update,pos:V(),moving:false,doing:'',debug:{bed,mode,solid,under,rim,B,legs,far,ground,now,aim,body,tail,joints,get S(){return S},get v(){return v},get goal(){return goal}}};
+const me={want:null,log:null,update,pos:V(),moving:false,doing:'',debug:{fat,toeTip,bed,mode,solid,under,rim,B,legs,far,ground,now,aim,body,tail,joints,get S(){return S},get v(){return v},get goal(){return goal}}};
 update(0);return me};
