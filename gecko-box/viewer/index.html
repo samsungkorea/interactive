@@ -103,7 +103,7 @@ Promise.all([first(new THREE.GLTFLoader(),['../../leopard-gecko/leopard_gecko.gl
     if(n==='skin'&&q.map!==tex){q.map.dispose();q.map=tex}if(n==='lid'&&!q.userData.t){q.userData.t=1;q.map=lidMap()}if(n==='mouth')o.castShadow=false;
     if(q.map)q.map.anisotropy=aniso;q.envMapIntensity=n==='eye'?.5:.52});
   const named=re=>{const a=[];room3.traverse(o=>{if(o.isMesh&&(re.test(o.name)||re.test(o.parent.name)))a.push(o)});return a};
-  pet=Gecko(THREE,m,{towel:named(/^towel_/),solids:named(/^(coconut_|dish_|humid_tub|humid_lid)/),hide:{x:-12.9,z:-7.9,a:-31*Math.PI/180},dish:{x:10.2,z:6.9,r:4.5},tub:{x:10.2,z:-7.4,w:8.3},start:[-2.5,3.6,24*Math.PI/180]});
+  pet=Gecko(THREE,m,{towel:named(/^towel_/),solids:named(/^(coconut_|dish_|humid_tub|humid_lid)/),peat:named(/^humid_(peat|coir)/),hide:{x:-12.9,z:-7.9,a:-31*Math.PI/180},dish:{x:10.2,z:6.9,r:4.5},tub:{x:10.2,z:-7.4,w:8.3,hole:{x:13.31,z:-7.4,r:2.4}},start:[-2.5,3.6,24*Math.PI/180]});
   PET.copy(pet.pos);scene.add(m);r.shadowMap.needsUpdate=true;
 }).catch(e=>console.error(e));
 const live=dt=>{if(calmly())return;pet.update(dt);if((shade+=dt)>(touch?.06:pet.moving?.03:.066)){shade=0;r.shadowMap.needsUpdate=true}
