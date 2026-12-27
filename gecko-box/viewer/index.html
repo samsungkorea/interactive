@@ -14,20 +14,20 @@ body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,"Apple SD Got
 canvas{display:block;outline:none}
 #ui{position:fixed;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;color:var(--mute);font-size:13px}
 .btns{display:flex;gap:8px}
-button{pointer-events:auto;font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 14px;cursor:pointer;transition:transform .12s cubic-bezier(.2,.8,.2,1);-webkit-tap-highlight-color:transparent;user-select:none}
+button{pointer-events:auto;font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 14px;cursor:pointer;white-space:nowrap;transition:transform .12s cubic-bezier(.2,.8,.2,1);-webkit-tap-highlight-color:transparent;user-select:none}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 button:active{transform:scale(.96)}
 button:focus{outline:none}
 button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
 #load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
-@media(max-width:640px){#ui{justify-content:center}#ui>span{display:none}}
+@media(max-width:640px){#ui{justify-content:center}#ui>span{display:none}.btns{gap:6px}button{padding:0 10px}}
 </style>
 </head>
 <body>
 <div id="load">모델 불러오는 중…</div>
 <div id="v"></div>
-<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="open" type="button" aria-pressed="false">뚜껑 열기</button><button id="front" type="button">앞</button><button id="side" type="button">옆</button><button id="top" type="button">위</button><button id="home" type="button">전체</button></div></div>
+<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="open" type="button" aria-pressed="false">뚜껑 열기</button><button id="front" type="button">앞</button><button id="side" type="button">옆</button><button id="top" type="button">위</button><button id="pet" type="button">레게</button><button id="home" type="button">전체</button></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
@@ -40,19 +40,19 @@ r.setPixelRatio(Math.min(devicePixelRatio,2));r.outputEncoding=THREE.sRGBEncodin
 r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFShadowMap;r.shadowMap.autoUpdate=false;box.appendChild(r.domElement);
 const scene=new THREE.Scene();
 scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironment(),.04).texture;
-const key=new THREE.DirectionalLight(0xffffff,.5);key.position.set(-.35,.9,.45);key.castShadow=true;key.shadow.mapSize.set(4096,4096);
-Object.assign(key.shadow.camera,{left:-.36,right:.36,top:.42,bottom:-.36,near:.3,far:1.8});key.shadow.bias=-.0004;key.shadow.normalBias=.0008;key.shadow.radius=6;scene.add(key);
+const key=new THREE.DirectionalLight(0xffffff,.5);key.position.set(-.35,.9,.45);key.castShadow=true;const touch=matchMedia('(pointer: coarse)').matches;key.shadow.mapSize.setScalar(touch?2048:4096);
+Object.assign(key.shadow.camera,{left:-.36,right:.36,top:.42,bottom:-.36,near:.3,far:1.8});key.shadow.bias=-.0004;key.shadow.normalBias=.0008;key.shadow.radius=touch?3:6;scene.add(key);
 const cam=new THREE.PerspectiveCamera(30,1,.02,12),ctl=new THREE.OrbitControls(cam,r.domElement);
 ctl.enableDamping=true;ctl.dampingFactor=.08;ctl.enablePan=false;
-const mid=new V3(0,.095,0);let near=1.05;
+const mid=new V3(0,.095,0),MID=new V3(0,.095,0),PET=new V3(-.012,.022,.060);let near=1.05;
 const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();near=1.05/Math.min(1,cam.aspect/1.1);ctl.minDistance=.16;ctl.maxDistance=near*2.5};
 new ResizeObserver(fit).observe(box);fit();
 // views are reached by a short interruptible turn round the shell
-const VIEW={home:[84,38],front:[90,8],side:[4,12],top:[90,86]};let glide=null;
+const VIEW={home:[84,38],front:[90,8],side:[4,12],top:[90,86],pet:[58,24]};let glide=null,looks=MID,room=1;
 const calmly=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const put=(a,e,d)=>{a*=Math.PI/180;e*=Math.PI/180;cam.position.set(mid.x+d*Math.cos(e)*Math.cos(a),mid.y+d*Math.sin(e),mid.z+d*Math.cos(e)*Math.sin(a))};
-const go=n=>{const [a,e]=VIEW[n];if(calmly()){put(a,e,near);return}
-  const p=cam.position.clone().sub(mid),d=p.length(),e0=Math.asin(p.y/d)*180/Math.PI,a0=Math.atan2(p.z,p.x)*180/Math.PI;glide={t:0,from:[a0,e0,d],by:[((a-a0+540)%360)-180,e-e0,near-d]}};
+const go=n=>{const [a,e]=VIEW[n],at=n==='pet'?PET:MID,far=n==='pet'?near*.36:near;looks=at;if(calmly()){mid.copy(at);ctl.target.copy(mid);put(a,e,far);return}
+  const p=cam.position.clone().sub(mid),d=p.length(),e0=Math.asin(p.y/d)*180/Math.PI,a0=Math.atan2(p.z,p.x)*180/Math.PI;glide={t:0,from:[a0,e0,d],by:[((a-a0+540)%360)-180,e-e0,far-d],m0:mid.clone(),at}};
 ctl.addEventListener('start',()=>{glide=null});
 for(const n in VIEW)document.getElementById(n).addEventListener('click',()=>go(n));
 ctl.target.copy(mid);put(...VIEW.home,near);
@@ -91,15 +91,31 @@ first(new THREE.GLTFLoader(),['../gecko_box.glb','gecko_box.glb'],prog).then(g=>
   const soft=new THREE.Mesh(new THREE.PlaneGeometry(.56,.46).rotateX(-Math.PI/2),new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:'varying vec2 p;void main(){p=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 p;void main(){vec2 q=abs(p)-vec2(.195,.145);float d=length(max(q,0.));gl_FragColor=vec4(0.,0.,0.,.09*pow(1.-smoothstep(0.,.075,d),2.));}'}));soft.position.y=-.0006;scene.add(soft);
   load.remove();
 }).catch(e=>{console.error(e);load.textContent='모델을 불러오지 못했습니다'});
+// the gecko: its own finished file, laid on the paper between the coconut and the dish; it breathes, looks about and blinks
+let mixer=null;const lids=[];let shut=0,blinkAt=0,blinkT=-1,shade=0;
+const lidMap=()=>{const c=document.createElement('canvas');c.width=4;c.height=64;const x=c.getContext('2d'),g=x.createLinearGradient(0,64,0,0);
+  for(const [t,q] of [[0,'#cf8322'],[.22,'#cf8322'],[.62,'#e8ba5c'],[1,'#e8ba5c']])g.addColorStop(t,q);x.fillStyle=g;x.fillRect(0,0,4,64);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.flipY=false;return t};
+Promise.all([first(new THREE.GLTFLoader(),['../../leopard-gecko/leopard_gecko.glb','leopard_gecko.glb']),first(new THREE.TextureLoader(),['../../leopard-gecko/textures/tangerine.jpg','tangerine.jpg'])]).then(([g,tex])=>{
+  const m=g.scene,aniso=r.capabilities.getMaxAnisotropy();m.position.set(-.06,.00672,.05);m.rotation.set(.013,-8*Math.PI/180,-.0115,'YXZ');      // each foot down on the uneven paper
+ 
+  tex.flipY=false;tex.encoding=THREE.sRGBEncoding;
+  m.traverse(o=>{if(!o.isMesh)return;o.frustumCulled=false;o.castShadow=o.receiveShadow=true;const q=o.material,n=q.name;
+    if(n==='skin'&&q.map!==tex){q.map.dispose();q.map=tex}if(n==='lid'&&!q.userData.t){q.userData.t=1;q.map=lidMap()}if(n==='mouth')o.castShadow=false;
+    if(q.map)q.map.anisotropy=aniso;q.envMapIntensity=n==='eye'?.5:.52;if(o.morphTargetDictionary&&'closed'in o.morphTargetDictionary)lids.push(o)});
+  mixer=new THREE.AnimationMixer(m);mixer.clipAction(g.animations.find(a=>a.name==='idle')).play();mixer.update(0);blinkAt=performance.now()+2500;scene.add(m);r.shadowMap.needsUpdate=true;
+}).catch(e=>console.error(e));
+const live=(dt,now)=>{const calm=calmly();if(!calm){mixer.update(dt);if((shade+=dt)>.066){shade=0;r.shadowMap.needsUpdate=true}}
+  if(blinkT<0&&now>blinkAt&&!calm)blinkT=0;let to=0;if(blinkT>=0){blinkT+=dt;to=blinkT<.2?1:0;if(blinkT>.2){blinkT=-1;blinkAt=now+3500+Math.random()*4500}}
+  const s=dt/(to>shut?.13:.2);shut+=Math.max(-s,Math.min(s,to-shut));for(const o of lids){const d=o.morphTargetDictionary,w=o.morphTargetInfluences;w[d.half]=shut<.5?shut*2:2-shut*2;w[d.closed]=shut<.5?0:shut*2-1}};
 let last=performance.now();
 const tick=now=>{
-  requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000);last=now;
-  if(glide){glide.t=Math.min(1,glide.t+dt/.8);const k=1-Math.pow(1-glide.t,3);put(...glide.from.map((v,i)=>v+glide.by[i]*k));if(glide.t>=1)glide=null}
-  ctl.update();
+  requestAnimationFrame(tick);const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
+  if(glide){glide.t=Math.min(1,glide.t+dt/.8);const k=1-Math.pow(1-glide.t,3);mid.lerpVectors(glide.m0,glide.at,k);ctl.target.copy(mid);put(...glide.from.map((v,i)=>v+glide.by[i]*k));if(glide.t>=1)glide=null}
+  ctl.update();if(mixer)live(dt,now);
   if(cover)cover.renderOrder=cam.position.y>.061?4:2;
   if(lid){const to=up?1.83:0,was=ang;if(calmly()){ang=to;vel=0}else{vel+=((to-ang)*46-vel*12.5)*dt;ang+=vel*dt;if(ang<0){ang=0;vel=0}}lid.rotation.x=-ang;if(ang!==was)r.shadowMap.needsUpdate=true;
     // the view makes room for the raised lid
-    const k=ang/1.83,y=.095+.085*k-mid.y;mid.y+=y;cam.position.y+=y;ctl.target.y=mid.y;cam.fov=30+19*k;cam.updateProjectionMatrix()}
+    const k=ang/1.83,y=.095+.085*k-MID.y;MID.y+=y;if(looks!==PET){mid.y+=y;cam.position.y+=y;ctl.target.y=mid.y}room+=((looks===PET?0:1)-room)*Math.min(1,dt*6);cam.fov=30+19*k*room;cam.updateProjectionMatrix()}
   r.render(scene,cam);
 };
 requestAnimationFrame(tick);

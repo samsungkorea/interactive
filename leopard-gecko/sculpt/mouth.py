@@ -112,7 +112,7 @@ for h0, A_ in ((-.27, 1.), (-.45, .7)):
     fo += q * (.030 * np.exp(-((t - .085) / .050) ** 2) - .036 * np.exp(-(t / .045) ** 2)); cr = np.maximum(cr, .55 * q * np.exp(-(t / .048) ** 2))
 on = trk * (np.abs(S.trunk(R0)) < .15); fo *= on; cr *= on; nn_ = N0 / np.linalg.norm(N0, axis=1)[:, None]
 uv2 = np.zeros((nF.size, 2), 'f4'); uv2[:, 0] = cr[nF].ravel(); lo.data.uv_layers.new(name='crease').data.foreach_set('uv', uv2.ravel()); lo.data.uv_layers.active_index = 0
-lo.shape_key_add(name='shut'); lo.shape_key_add(name='folds').data.foreach_set('co', (X + nn_ * (fo * .0093)[:, None]).astype('f4').ravel())
+lo.shape_key_add(name='shut'); lo.shape_key_add(name='folds').data.foreach_set('co', (X + nn_ * (fo * .0093)[:, None]).astype('f4').ravel()); lo.data.shape_keys.key_blocks['folds'].value = 0
 
 # ---------------------------------------------------------------- the lining: roof and floor are height fields over one outline, joined behind the corner
 rs, ry, _ = height(R0[line[:, 0]]); k = 40; ya, yb, sa, sb = ry[-1], ry[0], rs[-1], rs[0]
