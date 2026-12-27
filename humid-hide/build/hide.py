@@ -1,4 +1,4 @@
-"""Humid hide: a white food tub with a navy snap lid that has a round way in. Units mm, front at -y, lid's rim at z=0 while building.
+"""Humid hide: a clear food tub with a see-through navy snap lid that has a round way in. Units mm, front at -y, lid's rim at z=0 while building.
 Proportions solved from the photograph (camera fitted to the lid's corners, the hole and the tub's floor); absolute size judged from the thumb."""
 import bpy, bmesh, math, os, sys
 import numpy as np
@@ -33,10 +33,12 @@ def loft(bm, prof, tab=lambda p: 0):
         for i in range(len(a)): j = (i + 1) % len(a); bm.faces.new((a[i], a[j], b[j], b[i]))
     return L
 def edges(bm, l): return [bm.edges.get((l[i], l[(i + 1) % len(l)])) for i in range(len(l))]
-def plastic(name, rgb, rough):
-    m = bpy.data.materials.new(name); m.use_nodes = True; p = m.node_tree.nodes['Principled BSDF']; p.inputs['Base Color'].default_value = (*[(c / 255) ** 2.2 for c in rgb], 1); p.inputs['Roughness'].default_value = rough; return m
+def plastic(name, rgb, alpha, rough):
+    m = bpy.data.materials.new(name); m.use_nodes = True; p = m.node_tree.nodes['Principled BSDF']; p.inputs['Base Color'].default_value = (*[(c / 255) ** 2.2 for c in rgb], 1); p.inputs['Roughness'].default_value = rough; p.inputs['Alpha'].default_value = alpha; m.surface_render_method = 'BLENDED'; return m
 def finish(name, bm, mat):
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(name, me); sc.collection.objects.link(o); me.materials.append(mat); bpy.context.view_layer.objects.active = o
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.faces.sort(key=lambda f: f.normal.dot(f.calc_center_median() - Vector((0, 0, -H / 2))) > 0)      # see-through: faces that look inwards are drawn first
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(name, me); sc.collection.objects.link(o); me.materials.append(mat); bpy.context.view_layer.objects.active = o
     me.shade_smooth(); me.set_sharp_from_angle(angle=math.radians(38)); m = o.modifiers.new('n', 'WEIGHTED_NORMAL'); m.keep_sharp = True; m.weight = 100; bpy.ops.object.modifier_apply(modifier='n'); return o
 
 # --- lid, once round from the panel's top over the rim to the panel's underside
@@ -54,10 +56,10 @@ for a, b in zip(gate, gate[1:]):
 bm.faces.new(gate[-1])
 bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=edges(bm, L[0]) + edges(bm, C[0]) + edges(bm, gate[0]), normal=(0, 0, 1))
 bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=edges(bm, L[-1]) + edges(bm, C[-1]), normal=(0, 0, -1))
-lid = finish('lid', bm, plastic('navy', (13, 19, 42), .33))
+lid = finish('lid', bm, plastic('navy', (5, 24, 62), .71, .33))
 # --- tub: drawn in towards the floor, rolled rim hidden under the lid
 bm = bmesh.new(); T = loft(bm, rounded([(24, -H + .7, 0), (20.5, -H + .7, .4), (19.8, -H, .4), (13.8, -H, 5.5), (8.5, -3.1, .5), (3.3, -3.1, .5), (3.3, -1.7, .6), (9.4, -1.7, .7), (9.7, -4, 1), (15.1, -H + 1.3, 5), (24, -H + 1.3, 0)]))
-bm.faces.new(T[0]); bm.faces.new(T[-1][::-1]); tub = finish('tub', bm, plastic('white', (240, 239, 241), .42))
+bm.faces.new(T[0]); bm.faces.new(T[-1][::-1]); tub = finish('tub', bm, plastic('white', (226, 235, 243), .3, .34))
 for o in (lid, tub): o.data.transform(Matrix.Translation((0, 0, H))); o.data.transform(Matrix.Scale(.001, 4))
 for o in (lid, tub):
     b = bmesh.new(); b.from_mesh(o.data); n = sum(not e.is_manifold for e in b.edges); b.free()

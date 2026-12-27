@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>습식 은신처 3D 모델</title>
-<meta name="claude:search" content="파충류용 습식 은신처 3D 모델 뷰어. 흰 통에 구멍 뚫린 남색 뚜껑이 덮여 있고, 드래그로 돌려 보거나 뚜껑을 열 수 있다.">
+<meta name="claude:search" content="파충류용 습식 은신처 3D 모델 뷰어. 투명한 통에 구멍 뚫린 반투명 남색 뚜껑이 덮여 있고, 드래그로 돌려 보거나 뚜껑을 열 수 있다.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#eef1f3,#141617);--ink:light-dark(#17191a,#eceff1);--mute:light-dark(#5f676d,#9aa3a9);--btn:light-dark(#fff,#24282a);--line:light-dark(#d5dade,#33393c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -63,16 +63,22 @@ const step=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
 const prog=e=>{load.textContent=e.total?`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`:`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`};
 // on the site the files sit next to this folder; as a claude.ai artifact they sit beside it
 const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
+// see-through plastic: more solid where the wall is seen edge-on, highlights kept on top
+const plastic=(m,edge)=>{m.transparent=true;m.depthWrite=false;m.side=THREE.FrontSide;m.blending=THREE.CustomBlending;m.blendSrc=THREE.OneFactor;m.blendDst=THREE.OneMinusSrcAlphaFactor;
+  m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <output_fragment>',`float g=clamp(.8*max(totalSpecular.r,max(totalSpecular.g,totalSpecular.b)),0.,1.);
+float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.5);float a=mix(diffuseColor.a,${edge.toFixed(2)},rim);
+gl_FragColor=vec4((outgoingLight-totalSpecular)*mix(1.,.78,rim)*a+totalSpecular*(1.-a*.5),a+(1.-a)*g);`).replace('#include <encodings_fragment>','gl_FragColor.rgb=linearToOutputTexel(vec4(gl_FragColor.rgb/max(gl_FragColor.a,.0001),1.)).rgb*gl_FragColor.a;')};m.needsUpdate=true};
+let tub=null;
 Promise.all([first(new THREE.GLTFLoader(),['../humid_hide.glb','humid_hide.glb'],prog),first(new THREE.TextureLoader(),['../textures/ground.jpg','ground.jpg']).catch(()=>null)]).then(([g,soft])=>{
-  g.scene.traverse(o=>{if(o.name==='lid')lid=o;if(!o.isMesh)return;o.castShadow=o.receiveShadow=true;const m=o.material;m.side=THREE.FrontSide;
-    if(m.name==='white'){m.envMapIntensity=.46;m.aoMapIntensity=.8;m.emissive.set(0xffffff);m.emissiveIntensity=.14;m.polygonOffset=true;m.polygonOffsetFactor=1.5;m.polygonOffsetUnits=8}      // thin white plastic lets light through
-    else m.envMapIntensity=.42});
+  g.scene.traverse(o=>{if(o.name==='lid')lid=o;if(o.name==='tub')tub=o;if(!o.isMesh)return;o.castShadow=true;const m=o.material;
+    if(m.name==='white'){m.envMapIntensity=.6;m.aoMapIntensity=.5;plastic(m,.62)}
+    else{m.envMapIntensity=.42;plastic(m,.86)}});
   scene.add(g.scene);
   // the floor shows only as shadow, and only from above
   const flat=new THREE.PlaneGeometry(.36,.36);flat.rotateX(-Math.PI/2);
-  const cast=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.ShadowMaterial({opacity:.13}));cast.receiveShadow=true;scene.add(cast);
-  if(soft){const m=new THREE.MeshBasicMaterial({color:0,transparent:true,depthWrite:false});m.onBeforeCompile=s=>{s.uniforms.soft={value:soft};s.vertexShader='varying vec2 q;\n'+s.vertexShader.replace('#include <uv_vertex>','q=uv;');s.fragmentShader='uniform sampler2D soft;varying vec2 q;\n'+s.fragmentShader.replace('#include <map_fragment>','vec2 c=abs(q-.5)*2.;diffuseColor.a=.72*pow(1.-texture2D(soft,q).r,1.5)*(1.-smoothstep(.75,1.,max(c.x,c.y)));')};
-    const f=new THREE.Mesh(flat,m);f.position.y=.0001;scene.add(f)}
+  const cast=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.ShadowMaterial({opacity:.08,depthWrite:false}));cast.receiveShadow=true;cast.renderOrder=-2;scene.add(cast);
+  if(soft){const m=new THREE.MeshBasicMaterial({color:0,transparent:true,depthWrite:false});m.onBeforeCompile=s=>{s.uniforms.soft={value:soft};s.vertexShader='varying vec2 q;\n'+s.vertexShader.replace('#include <uv_vertex>','q=uv;');s.fragmentShader='uniform sampler2D soft;varying vec2 q;\n'+s.fragmentShader.replace('#include <map_fragment>','vec2 c=abs(q-.5)*2.;diffuseColor.a=.4*pow(1.-texture2D(soft,q).r,1.5)*(1.-smoothstep(.75,1.,max(c.x,c.y)));')};
+    const f=new THREE.Mesh(flat,m);f.position.y=.0001;f.renderOrder=-1;scene.add(f)}
   load.remove();
 }).catch(e=>{console.error(e);load.textContent='모델을 불러오지 못했습니다'});
 let last=performance.now();
@@ -82,6 +88,7 @@ const tick=now=>{
   ctl.update();
   if(lid){const to=off?1:0;if(calmly()){at=to;vel=0}else{vel+=((to-at)*30-vel*10.6)*dt;at=Math.max(0,Math.min(1,at+vel*dt))}
     lid.position.set(.205*step(.1,.72,at),.05*step(0,.35,at)-.1047*step(.68,1,at),0);
+    lid.renderOrder=(at>.45?cam.position.x>.1:cam.position.y>.055)?2:0;tub.renderOrder=1;      // farther one first
     // the view makes room for it
     const w=step(0,.6,at),x=.1*w-mid.x;mid.x+=x;cam.position.x+=x;ctl.target.x=mid.x;cam.fov=30+12*w;cam.updateProjectionMatrix()}
   r.render(scene,cam);
