@@ -1,0 +1,48 @@
+{
+ "cage": {
+  "file": "acrylic-cage/acrylic_cage.glb",
+  "at": [
+   0,
+   0
+  ],
+  "y": 0,
+  "turn": 0
+ },
+ "humid": {
+  "file": "humid-hide/humid_hide.glb",
+  "at": [
+   10.2,
+   -7.4
+  ],
+  "y": 0.56,
+  "turn": 0,
+  "foot": [
+   7.6,
+   5.4
+  ]
+ },
+ "coconut": {
+  "file": "coconut-hide/coconut_hide.glb",
+  "at": [
+   -12.9,
+   -7.9
+  ],
+  "y": 0.56,
+  "turn": -31.5,
+  "foot": [
+   6.0
+  ]
+ },
+ "dish": {
+  "file": "glaze-dish/glaze_dish.glb",
+  "at": [
+   10.2,
+   6.9
+  ],
+  "y": 0.56,
+  "turn": 0,
+  "foot": [
+   2.4
+  ]
+ }
+}
