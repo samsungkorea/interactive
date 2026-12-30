@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>종지그릇 3D 모델</title>
+<meta name="claude:search" content="장밋빛 테두리와 청회색 유약의 종지그릇 3D 모델 뷰어. 드래그로 돌려 볼 수 있다.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f3,#141617);--ink:light-dark(#17191a,#eceff1);--mute:light-dark(#5f676d,#9aa3a9);--btn:light-dark(#fff,#24282a);--line:light-dark(#d5dade,#33393c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#v{position:fixed;inset:0;touch-action:none}
+canvas{display:block;outline:none}
+#ui{position:fixed;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;color:var(--mute);font-size:13px}
+.btns{display:flex;gap:8px}
+button{pointer-events:auto;font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 14px;cursor:pointer;transition:transform .12s cubic-bezier(.2,.8,.2,1);-webkit-tap-highlight-color:transparent;user-select:none}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:active{transform:scale(.96)}
+button:focus{outline:none}
+button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+@media(max-width:640px){#ui{justify-content:center}#ui>span{display:none}}
+</style>
+</head>
+<body>
+<div id="load">모델 불러오는 중…</div>
+<div id="v"></div>
+<div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="top" type="button">위</button><button id="side" type="button">옆</button><button id="under" type="button">바닥</button><button id="home" type="button">전체</button></div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
+<script>
+{
+const box=document.getElementById('v'),load=document.getElementById('load'),V3=THREE.Vector3;
+const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
+r.setPixelRatio(Math.min(devicePixelRatio,2));r.outputEncoding=THREE.sRGBEncoding;
+r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFShadowMap;box.appendChild(r.domElement);
+const scene=new THREE.Scene();
+scene.environment=new THREE.PMREMGenerator(r).fromScene(new THREE.RoomEnvironment(),.04).texture;
+const key=new THREE.DirectionalLight(0xffffff,.42);key.position.set(-.16,.40,-.14);key.castShadow=true;key.shadow.mapSize.set(2048,2048);
+Object.assign(key.shadow.camera,{left:-.08,right:.08,top:.08,bottom:-.08,near:.2,far:.8});key.shadow.normalBias=.0006;key.shadow.bias=-.0004;key.shadow.radius=7;scene.add(key);
+// turned over, the inside is lit from where one looks
+const lamp=new THREE.DirectionalLight(0xfff6ea,0);scene.add(lamp);
+const cam=new THREE.PerspectiveCamera(30,1,.005,5),ctl=new THREE.OrbitControls(cam,r.domElement);
+ctl.enableDamping=true;ctl.dampingFactor=.08;ctl.enablePan=false;
+const mid=new V3(0,.009,0);let near=.23;
+const fit=()=>{const w=box.clientWidth,h=box.clientHeight;r.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();near=.23/Math.min(1,cam.aspect/1.1);ctl.minDistance=.09;ctl.maxDistance=near*2.5};
+new ResizeObserver(fit).observe(box);fit();
+// views are reached by a short interruptible turn round the shell
+const VIEW={home:[90,44],top:[90,88],side:[90,6],under:[90,-55]};let glide=null;
+const calmly=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const put=(a,e,d)=>{a*=Math.PI/180;e*=Math.PI/180;cam.position.set(mid.x+d*Math.cos(e)*Math.cos(a),mid.y+d*Math.sin(e),mid.z+d*Math.cos(e)*Math.sin(a))};
+const go=n=>{const [a,e]=VIEW[n];if(calmly()){put(a,e,near);return}
+  const p=cam.position.clone().sub(mid),d=p.length(),e0=Math.asin(p.y/d)*180/Math.PI,a0=Math.atan2(p.z,p.x)*180/Math.PI;glide={t:0,from:[a0,e0,d],by:[((a-a0+540)%360)-180,e-e0,near-d]}};
+ctl.addEventListener('start',()=>{glide=null});
+for(const n in VIEW)document.getElementById(n).addEventListener('click',()=>go(n));
+ctl.target.copy(mid);put(...VIEW.home,near);
+const prog=e=>{load.textContent=e.total?`모델 불러오는 중… ${Math.round(e.loaded/e.total*100)}%`:`모델 불러오는 중… ${(e.loaded/1048576).toFixed(1)} MB`};
+// on the site the files sit next to this folder; as a claude.ai artifact they sit beside it
+const first=(l,urls,p)=>urls.reduce((a,u)=>a.catch(()=>l.loadAsync(u,p)),Promise.reject());
+Promise.all([first(new THREE.GLTFLoader(),['../glaze_dish.glb','glaze_dish.glb'],prog),first(new THREE.TextureLoader(),['../textures/ground.jpg','ground.jpg']).catch(()=>null)]).then(([g,soft])=>{
+  g.scene.traverse(o=>{if(!o.isMesh)return;o.castShadow=o.receiveShadow=true;const m=o.material;m.side=THREE.FrontSide;m.envMapIntensity=.56;
+    // a lamp mirrored in the glaze stays a sheen, so the colour underneath is not lost
+    m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <output_fragment>','float hi=max(totalSpecular.r,max(totalSpecular.g,totalSpecular.b));outgoingLight-=totalSpecular*(1.-1./(1.+3.2*hi));\n#include <output_fragment>')};if(m.map)m.map.anisotropy=r.capabilities.getMaxAnisotropy()});
+  scene.add(g.scene);
+  // the floor shows only as shadow, and only from above
+  const flat=new THREE.PlaneGeometry(.2,.2);flat.rotateX(-Math.PI/2);
+  const cast=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.ShadowMaterial({opacity:.08}));cast.receiveShadow=true;scene.add(cast);
+  if(soft){const m=new THREE.MeshBasicMaterial({color:0,transparent:true,depthWrite:false});m.onBeforeCompile=s=>{s.uniforms.soft={value:soft};s.vertexShader='varying vec2 q;\n'+s.vertexShader.replace('#include <uv_vertex>','q=uv;');s.fragmentShader='uniform sampler2D soft;varying vec2 q;\n'+s.fragmentShader.replace('#include <map_fragment>','vec2 c=abs(q-.5)*2.;diffuseColor.a=.5*pow(1.-texture2D(soft,q).r,1.5)*(1.-smoothstep(.75,1.,max(c.x,c.y)));')};
+    const f=new THREE.Mesh(flat,m);f.position.y=.0001;scene.add(f)}
+  load.remove();
+}).catch(e=>{console.error(e);load.textContent='모델을 불러오지 못했습니다'});
+let last=performance.now();
+const tick=now=>{
+  requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(glide){glide.t=Math.min(1,glide.t+dt/.8);const k=1-Math.pow(1-glide.t,3);put(...glide.from.map((v,i)=>v+glide.by[i]*k));if(glide.t>=1)glide=null}
+  ctl.update();
+  lamp.intensity=.5*Math.max(0,Math.min(1,(.005-cam.position.y)/.06));lamp.position.copy(cam.position);lamp.position.x+=.06;
+  r.render(scene,cam);
+};
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
