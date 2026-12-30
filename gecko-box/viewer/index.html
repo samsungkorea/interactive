@@ -19,14 +19,20 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 button:active{transform:scale(.96)}
 button:focus{outline:none}
 button:focus-visible{outline:2px solid #d9a21b;outline-offset:2px}
+#pick{position:fixed;top:14px;left:16px;right:16px;display:flex;flex-wrap:wrap;gap:8px;pointer-events:none}
+.seg{position:relative;display:flex;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--btn)}
+.seg button{position:relative;border:0;background:none;height:40px;color:var(--mute);transition:color .2s,transform .12s cubic-bezier(.2,.8,.2,1)}
+.seg button[aria-pressed=true]{background:none;color:var(--bg)}
+.seg i{position:absolute;top:3px;bottom:3px;left:0;border-radius:7px;background:var(--ink);transition:transform .28s cubic-bezier(.3,.9,.3,1),width .28s cubic-bezier(.3,.9,.3,1)}
 #load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
-@media(prefers-reduced-motion:reduce){button{transition:none}}
+@media(prefers-reduced-motion:reduce){button,.seg button,.seg i{transition:none}}
 @media(max-width:640px){#ui{justify-content:center}#ui>span{display:none}.btns{gap:6px}button{padding:0 10px}}
 </style>
 </head>
 <body>
 <div id="load">모델 불러오는 중…</div>
 <div id="v"></div>
+<div id="pick"><div id="morph" class="seg" role="group" aria-label="모프"><i></i><button type="button" aria-pressed="true">탠저린</button><button type="button" aria-pressed="false">하이옐로우</button></div></div>
 <div id="ui"><span>드래그: 회전 · 휠/두 손가락: 확대</span><div class="btns"><button id="open" type="button" aria-pressed="false">뚜껑 열기</button><button id="front" type="button">앞</button><button id="side" type="button">옆</button><button id="top" type="button">위</button><button id="pet" type="button">레게</button><button id="home" type="button">전체</button></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -93,17 +99,25 @@ let room3=null;const furnished=first(new THREE.GLTFLoader(),['../gecko_box.glb',
   load.remove();
 }).catch(e=>{console.error(e);load.textContent='모델을 불러오지 못했습니다'});
 // the gecko: its own finished file; gecko.js gives it its life
-let pet=null,shade=0;
+let pet=null,shade=0,morph=0;const fade={value:1};
+const seg=(id,i,pick)=>{const box=document.getElementById(id),btn=[...box.querySelectorAll('button')],pill=box.querySelector('i');
+  const move=()=>{pill.style.width=btn[i].offsetWidth+'px';pill.style.transform=`translateX(${btn[i].offsetLeft}px)`};
+  btn.forEach((b,j)=>b.addEventListener('click',()=>{i=j;btn.forEach((q,n)=>q.setAttribute('aria-pressed',n===j));move();pick(j)}));new ResizeObserver(move).observe(box)};
+seg('morph',0,i=>{morph=i});
+// two colour morphs on one mesh: the shader fades between the model's own map and the tangerine one
+const twoMaps=(m,tex)=>{tex.anisotropy=r.capabilities.getMaxAnisotropy();const own=m.onBeforeCompile;m.customProgramCacheKey=()=>'morph '+m.name;m.onBeforeCompile=s=>{own(s);s.uniforms.map2={value:tex};s.uniforms.fade=fade;
+  s.fragmentShader='uniform sampler2D map2;uniform float fade;\n'+s.fragmentShader.replace('#include <map_fragment>','#ifdef USE_MAP\ndiffuseColor*=mix(texture2D(map,vUv),texture2D(map2,vUv),fade);\n#endif')};m.needsUpdate=true};
 const lidMap=()=>{const c=document.createElement('canvas');c.width=4;c.height=64;const x=c.getContext('2d'),g=x.createLinearGradient(0,64,0,0);
   for(const [t,q] of [[0,'#cf8322'],[.22,'#cf8322'],[.62,'#e8ba5c'],[1,'#e8ba5c']])g.addColorStop(t,q);x.fillStyle=g;x.fillRect(0,0,4,64);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.flipY=false;return t};
 Promise.all([first(new THREE.GLTFLoader(),['../../leopard-gecko/leopard_gecko.glb','leopard_gecko.glb']),first(new THREE.TextureLoader(),['../../leopard-gecko/textures/tangerine.jpg','tangerine.jpg']),furnished]).then(([g,tex])=>{if(!room3)return;
-  const m=g.scene,aniso=r.capabilities.getMaxAnisotropy();
+  const m=g.scene,aniso=r.capabilities.getMaxAnisotropy();let skin=null;
   tex.flipY=false;tex.encoding=THREE.sRGBEncoding;
   m.traverse(o=>{if(!o.isMesh)return;o.frustumCulled=false;o.castShadow=o.receiveShadow=true;const q=o.material,n=q.name;
-    if(n==='skin'&&q.map!==tex){q.map.dispose();q.map=tex}if(n==='lid'&&!q.userData.t){q.userData.t=1;q.map=lidMap()}if(n==='mouth')o.castShadow=false;
+    if(n==='skin')skin=q;if(n==='lid'&&!q.userData.t){q.userData.t=1;twoMaps(q,lidMap())}if(n==='mouth')o.castShadow=false;
     if(q.map)q.map.anisotropy=aniso;q.envMapIntensity=n==='eye'?.5:.52});
   const named=re=>{const a=[];room3.traverse(o=>{if(o.isMesh&&(re.test(o.name)||re.test(o.parent.name)))a.push(o)});return a};
   pet=Gecko(THREE,m,{towel:named(/^towel_/),solids:named(/^coconut_/),peat:named(/^humid_(peat|coir)/),hide:{x:-12.9,z:-7.9,a:-31*Math.PI/180},dish:{x:10.2,z:6.9,r:4.5},tub:{x:10.2,z:-7.4,w:8.3,hole:{x:13.31,z:-7.4,r:2.4}},start:[-2.5,3.6,24*Math.PI/180]});
+  twoMaps(skin,tex);// after gecko.js has put the folds of the open mouth into the same shader
   PET.copy(pet.pos);scene.add(m);r.shadowMap.needsUpdate=true;
 }).catch(e=>console.error(e));
 const live=dt=>{if(calmly())return;pet.update(dt);if((shade+=dt)>(touch?.06:pet.moving?.03:.066)){shade=0;r.shadowMap.needsUpdate=true}
@@ -114,6 +128,7 @@ const tick=now=>{
   requestAnimationFrame(tick);const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
   if(glide){glide.t=Math.min(1,glide.t+dt/.8);const k=1-Math.pow(1-glide.t,3);mid.lerpVectors(glide.m0,glide.at,k);ctl.target.copy(mid);put(...glide.from.map((v,i)=>v+glide.by[i]*k));if(glide.t>=1)glide=null}
   ctl.update();if(pet)live(dt);
+  {const to=morph?0:1;fade.value=calmly()?to:fade.value+Math.max(-dt/.35,Math.min(dt/.35,to-fade.value))}
   if(cover)cover.renderOrder=cam.position.y>.061?4:2;
   if(lid){const to=up?1.83:0,was=ang;if(calmly()){ang=to;vel=0}else{vel+=((to-ang)*46-vel*12.5)*dt;ang+=vel*dt;if(ang<0){ang=0;vel=0}}lid.rotation.x=-ang;if(ang!==was)r.shadowMap.needsUpdate=true;
     // the view makes room for the raised lid
