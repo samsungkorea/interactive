@@ -12,7 +12,7 @@ body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Apple SD Got
 main{max-width:1080px;margin:0 auto;padding:56px 24px 72px}
 h1{font-size:22px;font-weight:600;letter-spacing:-.01em;margin:0 0 28px}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
-a{display:block;color:inherit;text-decoration:none;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+a{-webkit-tap-highlight-color:transparent;display:block;color:inherit;text-decoration:none;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;
   transition:transform .18s cubic-bezier(.2,.8,.2,1),border-color .18s}
 a:hover{border-color:light-dark(#d3ccc7,#3a3532)}
 a:active{transform:scale(.98);transition-duration:.08s}
@@ -23,6 +23,8 @@ a:hover img{transform:scale(1.025)}
 .t{padding:14px 16px 16px}
 .t b{display:block;font-weight:600;font-size:15px}
 .t span{display:block;color:var(--mute);font-size:13.5px;margin-top:2px}
+.many{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px}
+.many img{border-radius:8px;min-height:0}
 @media (prefers-reduced-motion:reduce){a,img{transition:none}a:hover img{transform:none}}
 </style>
 </head>
@@ -30,26 +32,12 @@ a:hover img{transform:scale(1.025)}
 <main>
 <h1>Interactive</h1>
 <ul>
-<li><a href="prawn-basket/viewer/"><div class="img"><img src="thumbs/prawn-basket.jpg" alt="소쿠리에 담긴 보리새우" width="720" height="540"></div>
-  <div class="t"><b>소쿠리에 담긴 보리새우</b><span>누르면 그 자리의 새우가 뜁니다</span></div></a></li>
-<li><a href="donut/viewer/"><div class="img"><img src="thumbs/donut.jpg" alt="도넛 도는 맥라렌 MCL39" width="720" height="540" loading="lazy"></div>
+<li><a href="prawn/"><div class="img many"><img src="thumbs/prawn-basket.jpg" alt="" width="720" height="540"><img src="thumbs/kuruma-prawn.jpg" alt="" width="720" height="540"><img src="thumbs/red-sokuri.jpg" alt="" width="720" height="540"></div>
+  <div class="t"><b>보리새우</b><span>3개</span></div></a></li>
+<li><a href="gecko/"><div class="img many"><img src="thumbs/gecko-box.jpg" alt="" width="720" height="540"><img src="thumbs/leopard-gecko.jpg" alt="" width="720" height="540"><img src="thumbs/coconut-hide.jpg" alt="" width="720" height="540"><img src="thumbs/humid-hide.jpg" alt="" width="720" height="540"></div>
+  <div class="t"><b>레오파드게코</b><span>6개</span></div></a></li>
+<li><a href="donut/viewer/"><div class="img"><img src="thumbs/donut.jpg" alt="도넛 도는 맥라렌 MCL39" width="720" height="540"></div>
   <div class="t"><b>무한 도넛</b><span>누르거나 끌면 그 자리로, 두 번 누르면 반대로 돕니다</span></div></a></li>
-<li><a href="kuruma-prawn/viewer/"><div class="img"><img src="thumbs/kuruma-prawn.jpg" alt="보리새우" width="720" height="540" loading="lazy"></div>
-  <div class="t"><b>보리새우</b><span>돌려 보고 확대해 보세요</span></div></a></li>
-<li><a href="red-sokuri/viewer/"><div class="img"><img src="thumbs/red-sokuri.jpg" alt="빨간 소쿠리" width="720" height="540" loading="lazy"></div>
-  <div class="t"><b>빨간 소쿠리</b><span>뒤집어 볼 수 있습니다</span></div></a></li>
-<li><a href="gecko-box/viewer/"><div class="img"><img src="thumbs/gecko-box.jpg" alt="레오파드게코 사육장" width="720" height="540" loading="lazy"></div>
-  <div class="t"><b>레오파드게코 사육장</b><span>레게가 돌아다니고 오르고 쉽니다</span></div></a></li>
-<li><a href="leopard-gecko/viewer/"><div class="img"><img src="thumbs/leopard-gecko.jpg" alt="레오파드게코" width="720" height="540" loading="lazy"></div>
-  <div class="t"><b>레오파드게코</b><span>모프와 눈을 바꿔 볼 수 있습니다</span></div></a></li>
-<li><a href="coconut-hide/viewer/"><div class="img"><img src="thumbs/coconut-hide.jpg" alt="코코넛 은신처" width="720" height="540" loading="lazy"></div>
-  <div class="t"><b>코코넛 은신처</b><span>안쪽까지 들여다볼 수 있습니다</span></div></a></li>
-<li><a href="humid-hide/viewer/"><div class="img"><img src="thumbs/humid-hide.jpg" alt="습식 은신처" width="720" height="540" loading="lazy"></div>
-  <div class="t"><b>습식 은신처</b><span>뚜껑을 열어 볼 수 있습니다</span></div></a></li>
-<li><a href="glaze-dish/viewer/"><div class="img"><img src="thumbs/glaze-dish.jpg" alt="종지그릇" width="720" height="540" loading="lazy"></div>
-  <div class="t"><b>종지그릇</b><span>뒤집어 바닥까지 볼 수 있습니다</span></div></a></li>
-<li><a href="acrylic-cage/viewer/"><div class="img"><img src="thumbs/acrylic-cage.jpg" alt="아크릴 케이지" width="720" height="540" loading="lazy"></div>
-  <div class="t"><b>아크릴 케이지</b><span>뚜껑을 열어 볼 수 있습니다</span></div></a></li>
 </ul>
 </main>
 </body>

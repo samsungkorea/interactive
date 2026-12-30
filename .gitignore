@@ -1,3 +1,3 @@
 __pycache__/
 *.blend1
-kuruma-prawn/renders/_*.png
+prawn/kuruma-prawn/renders/_*.png
